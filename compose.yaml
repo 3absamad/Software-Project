@@ -1,0 +1,35 @@
+services:
+  api:
+    build:
+      context: ./PayLink
+      dockerfile: ../Dockerfile  
+    container_name: paylink-api
+    ports:
+      - "8080:8080"
+    environment:
+      ASPNETCORE_URLS: http://+:8080
+      ConnectionStrings__DefaultConnection: "Server=sql;Database=PayLinkDB;User Id=sa;Password=PayLink_Pass123;TrustServerCertificate=True;"
+      ASPNETCORE_ENVIRONMENT: Development
+    depends_on:
+      sql:
+        condition: service_healthy
+
+  sql:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: paylink-sql
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: "PayLink_Pass123"
+    ports:
+      - "1433:1433"
+    volumes:
+      - sql_data2:/var/opt/mssql
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P PayLink_Pass123 -Q 'SELECT 1' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  sql_data2:
+
