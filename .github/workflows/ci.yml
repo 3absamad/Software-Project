@@ -28,5 +28,8 @@ jobs:
       - name: Build application
         run: dotnet build PayLink/PayLink.csproj --no-restore
 
+      - name: Check code formatting
+        run: dotnet format PayLink/PayLink.csproj --verify-no-changes
+
       - name: Run tests
         run: dotnet test tests/PayLink.Tests/PayLink.Tests.csproj --configuration Release
