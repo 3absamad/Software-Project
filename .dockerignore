@@ -1,0 +1,10 @@
+**
+!PayLink/
+!PayLink/**
+PayLink/**/bin/
+PayLink/**/obj/
+**/.env*
+**/*.local.json
+**/*.pfx
+**/*.pem
+**/*.key

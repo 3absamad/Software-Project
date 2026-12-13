@@ -1,0 +1,116 @@
+@startuml
+skinparam defaultFontName DejaVu Sans
+skinparam defaultFontColor #203644
+skinparam ArrowColor #466174
+skinparam shadowing false
+skinparam titleFontColor #814E3D
+skinparam classBackgroundColor #FAF7F3
+skinparam classBorderColor #94634D
+skinparam classHeaderBackgroundColor #F1E4DD
+skinparam sequenceParticipantBackgroundColor #F1E4DD
+skinparam sequenceParticipantBorderColor #94634D
+skinparam noteBackgroundColor #FBF2DF
+skinparam noteBorderColor #AB8768
+title PayLink | Bill inquiry and payment
+hide footbox
+autonumber
+actor "Customer or agent" as C
+boundary "API" as A
+control "Payments" as P
+control "Wallet and fraud" as W
+database "SQL Server" as D
+participant "Biller adapter" as B
+participant "Mock biller" as X
+control "Notifications" as N
+== Quote ==
+C -> A : POST /api/v1/inquiries
+A -> P : Authenticate and bind payer
+P -> B : Validate catalog and inquire
+B -> X : Request bill
+X --> B : Amount due
+B --> P : 350.00 EGP
+P -> D : Store quote with fee 2.50 and expiry
+P --> A : inquiryId, amount, fee, total
+A --> C : Confirm 352.50 EGP
+== Authorization ==
+C -> A : POST /api/v1/payments\ninquiryId and Idempotency-Key
+A -> P : Authorize payer and claim key
+P -> D : Atomic claim by account and key
+break Repeated key
+  P --> A : Cached result, 409 in flight or 422 mismatch
+  A --> C : No new dispatch or debit
+end
+P -> D : Validate quote and record Initiated
+P -> W : Check limits, velocity and funds under lock
+break Blocked, over limit or insufficient funds
+  W --> P : Rejection reason
+  P -> D : Commit Rejected and response without a hold
+  P --> A : Return reason
+  A --> C : Rejected
+end
+W -> D : Post available to held and write audit
+P -> D : Commit FundsHeld with dispatch intent
+P -> D : Record SentToBiller before sending
+== Network call outside the database transaction ==
+P -> B : Send once with stable reference
+B -> X : Provider request
+alt Confirmed
+  X --> B : Paid
+  B --> P : Confirmed
+  P -> W : Capture total and allocate fee
+  opt Assisted payment
+    W -> D : Credit 40% of fee to agent
+  end
+  P -> D : Commit Completed, postings, audit and event
+else Explicit refusal
+  X --> B : Refused with reason
+  B --> P : Refused
+  ref over P,D : Failed to Refunded — release sequence
+else No response by 10 seconds
+  B --> P : Inconclusive
+  P -> D : Commit Unknown, processing event and query schedule
+else TopUpNet accepts
+  X --> B : Accepted
+  B --> P : Await callback in SentToBiller
+end
+P --> A : Saved result or 202 processing
+A --> C : Reference and current state
+== Later resolution ==
+loop Only while Unknown at +1, +5 and +15 minutes
+  P -> B : Query status by reference
+  B -> X : Status only
+  X --> B : Current result
+  B --> P : Resolve only on definitive evidence
+end
+opt Callback
+  X -> A : POST /api/v1/callbacks/topupnet
+  A -> B : Authenticate and validate callback
+  B -> D : Claim biller and callback reference atomically
+  alt Repeated delivery
+    B -> D : Log duplicate without a second financial effect
+  else First delivery
+    B -> D : Commit durable result for processing
+  end
+  B --> A : Acknowledge after durable handling
+  A --> X : HTTP 200 on accepted or duplicate callback
+  opt First accepted delivery only
+    B ->> P : Forward stored result and delivery ID
+  end
+end
+opt First definitive late result from query, callback or settlement
+  P -> D : Lock and recheck current state and hold
+  alt Still pending and confirmed
+    P -> W : Capture once and allocate fee and any commission
+    P -> D : Commit Completed, postings, audit and event
+  else Still pending and definitively refused
+    ref over P,D : Failed to Refunded — release sequence
+  else Already resolved
+    P -> D : Commit audit only, no new charge or release
+  end
+end
+D ->> N : Relay each committed event once per logical outcome
+N ->> C : Processing notice or SMS and push on a final outcome
+loop Failed delivery only, up to three retries
+  N -> N : Record each retry, mark Undelivered if exhausted
+end
+@enduml

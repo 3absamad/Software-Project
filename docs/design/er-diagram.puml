@@ -1,0 +1,367 @@
+@startuml
+skinparam defaultFontName DejaVu Sans
+skinparam defaultFontColor #203644
+skinparam ArrowColor #466174
+skinparam shadowing false
+skinparam titleFontColor #814E3D
+skinparam classBackgroundColor #FAF7F3
+skinparam classBorderColor #94634D
+skinparam classHeaderBackgroundColor #F1E4DD
+skinparam sequenceParticipantBackgroundColor #F1E4DD
+skinparam sequenceParticipantBorderColor #94634D
+skinparam noteBackgroundColor #FBF2DF
+skinparam noteBorderColor #AB8768
+title PayLink Platform - Relational Database Entity-Relationship Diagram (Normalized Persistent Schema)
+
+skinparam linetype polyline
+skinparam nodesep 42
+skinparam ranksep 90
+skinparam shadowing false
+skinparam packageStyle rectangle
+
+entity "accounts" as accounts {
+  * id : UNIQUEIDENTIFIER <<PK>>
+  --
+  * phone : NVARCHAR(20) <<UNIQUE>>
+  email : NVARCHAR(100) NULL
+  * password_hash : NVARCHAR(255)
+  * role : NVARCHAR(20)
+  * status : NVARCHAR(20)
+  * is_blocked : BIT DEFAULT 0
+  blocked_until : DATETIMEOFFSET NULL
+  * created_at : DATETIMEOFFSET
+  * updated_at : DATETIMEOFFSET
+}
+
+entity "customer_profiles" as customer_profiles {
+  * id : UNIQUEIDENTIFIER <<PK>>
+  --
+  * account_id : UNIQUEIDENTIFIER <<FK, UNIQUE>>
+  national_id : NVARCHAR(14) NULL
+  full_name : NVARCHAR(150) NULL
+  * verification_level : NVARCHAR(20) DEFAULT 'BASIC'
+  * created_at : DATETIMEOFFSET
+}
+
+entity "agent_profiles" as agent_profiles {
+  * id : UNIQUEIDENTIFIER <<PK>>
+  --
+  * account_id : UNIQUEIDENTIFIER <<FK, UNIQUE>>
+  * terminal_id : NVARCHAR(50) <<UNIQUE>>
+  * shop_name : NVARCHAR(150)
+  location : NVARCHAR(255) NULL
+  float_limit : DECIMAL(18,2) NULL
+  * created_at : DATETIMEOFFSET
+}
+
+entity "wallets" as wallets {
+  * id : UNIQUEIDENTIFIER <<PK>>
+  --
+  * account_id : UNIQUEIDENTIFIER <<FK, UNIQUE>>
+  * available_balance : DECIMAL(18,2) DEFAULT 0.00 -- Cached projection
+  * held_balance : DECIMAL(18,2) DEFAULT 0.00 -- Cached projection
+  * currency : NVARCHAR(3) DEFAULT 'EGP'
+  * version : BIGINT DEFAULT 0 -- For optimistic concurrency
+  last_reconciled_at : DATETIMEOFFSET NULL
+  * updated_at : DATETIMEOFFSET
+}
+
+entity "holds" as holds {
+  * id : UNIQUEIDENTIFIER <<PK>>
+  --
+  * wallet_id : UNIQUEIDENTIFIER <<FK>>
+  * payment_id : UNIQUEIDENTIFIER <<FK, UNIQUE>>
+  * amount : DECIMAL(18,2)
+  * status : NVARCHAR(20)
+  * created_at : DATETIMEOFFSET
+  resolved_at : DATETIMEOFFSET NULL
+}
+
+entity "ledger_transactions" as ledger_transactions {
+  * id : UNIQUEIDENTIFIER <<PK>>
+  --
+  hold_id : UNIQUEIDENTIFIER <<FK, NULL>>
+  * transaction_number : NVARCHAR(64) <<UNIQUE>>
+  description : NVARCHAR(255)
+  * total_amount : DECIMAL(18,2)
+  * timestamp : DATETIMEOFFSET
+}
+
+entity "ledger_entries" as ledger_entries {
+  * id : UNIQUEIDENTIFIER <<PK>>
+  --
+  * transaction_id : UNIQUEIDENTIFIER <<FK>>
+  * wallet_id : UNIQUEIDENTIFIER <<FK>>
+  * entry_type : NVARCHAR(20)
+  * amount : DECIMAL(18,2)
+  * account_head : NVARCHAR(50)
+  * running_balance : DECIMAL(18,2)
+  * created_at : DATETIMEOFFSET
+}
+
+entity "billers" as billers {
+  * id : UNIQUEIDENTIFIER <<PK>>
+  --
+  * code : NVARCHAR(50) <<UNIQUE>>
+  * name : NVARCHAR(150)
+  * protocol : NVARCHAR(30)
+  * timeout_seconds : INT DEFAULT 10
+  * status : NVARCHAR(20)
+  * created_at : DATETIMEOFFSET
+}
+
+entity "biller_services" as biller_services {
+  * id : UNIQUEIDENTIFIER <<PK>>
+  --
+  * biller_id : UNIQUEIDENTIFIER <<FK>>
+  * code : NVARCHAR(50)
+  * name : NVARCHAR(150)
+  * min_amount : DECIMAL(18,2) DEFAULT 5.00
+  * max_amount : DECIMAL(18,2) DEFAULT 10000.00
+  * status : NVARCHAR(20)
+  * created_at : DATETIMEOFFSET
+}
+
+entity "service_input_fields" as service_input_fields {
+  * id : UNIQUEIDENTIFIER <<PK>>
+  --
+  * service_id : UNIQUEIDENTIFIER <<FK>>
+  * field_name : NVARCHAR(50) -- e.g. 'meter_number', 'phone_number'
+  * field_label : NVARCHAR(100)
+  * field_type : NVARCHAR(30)
+  * is_required : BIT DEFAULT 1
+  validation_regex : NVARCHAR(255) NULL
+}
+
+entity "fee_rules" as fee_rules {
+  * id : UNIQUEIDENTIFIER <<PK>>
+  --
+  * service_id : UNIQUEIDENTIFIER <<FK, UNIQUE>>
+  * fee_type : NVARCHAR(20)
+  fixed_amount : DECIMAL(18,2) DEFAULT 0.00
+  percentage_rate : NUMERIC(5, 4) DEFAULT 0.0000 -- e.g. 0.0150 for 1.5%
+  min_fee : DECIMAL(18,2) DEFAULT 0.00 -- 1.00 EGP floor
+  tiered_threshold : DECIMAL(18,2) DEFAULT 200.00
+  tiered_low_fee : DECIMAL(18,2) DEFAULT 2.00
+  tiered_high_fee : DECIMAL(18,2) DEFAULT 4.00
+}
+
+entity "promotions" as promotions {
+  * id : UNIQUEIDENTIFIER <<PK>>
+  --
+  * biller_id : UNIQUEIDENTIFIER <<FK>>
+  * start_date : DATETIMEOFFSET
+  * end_date : DATETIMEOFFSET
+  * promotional_fee : DECIMAL(18,2) DEFAULT 0.00
+  * status : NVARCHAR(20)
+}
+
+entity "bill_inquiries" as bill_inquiries {
+  * id : UNIQUEIDENTIFIER <<PK>>
+  --
+  * customer_account_id : UNIQUEIDENTIFIER <<FK>>
+  agent_account_id : UNIQUEIDENTIFIER <<FK, NULL>>
+  * service_id : UNIQUEIDENTIFIER <<FK>>
+  * subscriber : NVARCHAR(100)
+  * amount : DECIMAL(18,2)
+  * fee : DECIMAL(18,2)
+  * expires_at : DATETIMEOFFSET
+}
+
+entity "payment_history" as payment_history {
+  * id : UNIQUEIDENTIFIER <<PK>>
+  --
+  * payment_id : UNIQUEIDENTIFIER <<FK>>
+  * sequence_no : INT
+  * state : NVARCHAR(30)
+  * actor : NVARCHAR(100)
+  reason : NVARCHAR(255)
+  * occurred_at : DATETIMEOFFSET
+}
+
+entity "payments" as payments {
+  * id : UNIQUEIDENTIFIER <<PK>>
+  --
+  * inquiry_id : UNIQUEIDENTIFIER <<FK, UNIQUE>>
+  * payment_reference : NVARCHAR(64) <<UNIQUE>>
+  * customer_account_id : UNIQUEIDENTIFIER <<FK>>
+  agent_account_id : UNIQUEIDENTIFIER <<FK, NULL>>
+  * service_id : UNIQUEIDENTIFIER <<FK>>
+  * biller_id : UNIQUEIDENTIFIER <<FK>>
+  * bill_amount : DECIMAL(18,2)
+  * service_fee : DECIMAL(18,2)
+  * total_amount : DECIMAL(18,2)
+  * status : NVARCHAR(30)
+  * version : ROWVERSION
+  biller_reference : NVARCHAR(100) NULL
+  biller_confirmation_no : NVARCHAR(100) NULL
+  failure_reason : NVARCHAR(255) NULL
+  retry_count : INT DEFAULT 0
+  * created_at : DATETIMEOFFSET
+  completed_at : DATETIMEOFFSET NULL
+}
+
+entity "idempotency_records" as idempotency_records {
+  * id : UNIQUEIDENTIFIER <<PK>>
+  --
+  * idempotency_key : NVARCHAR(100)
+  * account_id : UNIQUEIDENTIFIER <<FK>>
+  payment_id : UNIQUEIDENTIFIER <<FK, NULL>>
+  * request_hash : NVARCHAR(64)
+  * status : NVARCHAR(20)
+  response_status_code : INT NULL
+  response_body : NVARCHAR(MAX) NULL
+  * expires_at : DATETIMEOFFSET
+  * created_at : DATETIMEOFFSET
+}
+
+entity "agent_commissions" as agent_commissions {
+  * id : UNIQUEIDENTIFIER <<PK>>
+  --
+  * payment_id : UNIQUEIDENTIFIER <<FK, UNIQUE>>
+  * agent_account_id : UNIQUEIDENTIFIER <<FK>>
+  * commission_rate : NUMERIC(5, 4) DEFAULT 0.4000 -- 40%
+  * commission_amount : DECIMAL(18,2)
+  * is_credited : BIT DEFAULT 0
+  * created_at : DATETIMEOFFSET
+}
+
+entity "notifications" as notifications {
+  * id : UNIQUEIDENTIFIER <<PK>>
+  --
+  * payment_id : UNIQUEIDENTIFIER <<FK>>
+  * recipient : NVARCHAR(100)
+  * channel : NVARCHAR(10)
+  * message_body : NVARCHAR(MAX)
+  * status : NVARCHAR(20)
+  * retry_count : INT DEFAULT 0
+  * created_at : DATETIMEOFFSET
+}
+
+entity "notification_attempts" as notification_attempts {
+  * id : UNIQUEIDENTIFIER <<PK>>
+  --
+  * notification_id : UNIQUEIDENTIFIER <<FK>>
+  * attempt_number : INT
+  * is_success : BIT
+  error_message : NVARCHAR(255) NULL
+  * attempted_at : DATETIMEOFFSET
+}
+
+entity "biller_callbacks" as biller_callbacks {
+  * id : UNIQUEIDENTIFIER <<PK>>
+  --
+  * biller_id : UNIQUEIDENTIFIER <<FK>>
+  * callback_reference : NVARCHAR(100)
+  payment_id : UNIQUEIDENTIFIER <<FK, NULL>>
+  * payload_snapshot : NVARCHAR(MAX)
+  * status : NVARCHAR(20)
+  * received_at : DATETIMEOFFSET
+}
+
+entity "reconciliation_batches" as reconciliation_batches {
+  * id : UNIQUEIDENTIFIER <<PK>>
+  --
+  * biller_id : UNIQUEIDENTIFIER <<FK>>
+  * batch_date : DATE
+  total_records : INT DEFAULT 0
+  total_discrepancies : INT DEFAULT 0
+  status : NVARCHAR(20)
+  * processed_at : DATETIMEOFFSET
+}
+
+entity "reconciliation_records" as reconciliation_records {
+  * id : UNIQUEIDENTIFIER <<PK>>
+  --
+  * batch_id : UNIQUEIDENTIFIER <<FK>>
+  * biller_id : UNIQUEIDENTIFIER <<FK>>
+  * settlement_date : DATE
+  payment_id : UNIQUEIDENTIFIER <<FK, NULL>>
+  external_reference : NVARCHAR(100)
+  settlement_amount : DECIMAL(18,2)
+  * match_status : NVARCHAR(50)
+  discrepancy_reason : NVARCHAR(MAX) NULL
+  * created_at : DATETIMEOFFSET
+}
+
+entity "audit_logs" as audit_logs {
+  * id : UNIQUEIDENTIFIER <<PK>>
+  --
+  actor_id : UNIQUEIDENTIFIER NULL
+  * actor_role : NVARCHAR(50)
+  * reason : NVARCHAR(255)
+  ledger_transaction_id : UNIQUEIDENTIFIER <<FK, NULL>>
+  * action : NVARCHAR(100)
+  * resource_type : NVARCHAR(50)
+  * resource_id : NVARCHAR(100)
+  payload_snapshot : NVARCHAR(MAX)
+  ip_address : NVARCHAR(45) NULL
+  * timestamp : DATETIMEOFFSET
+}
+
+' Account & Profile Relationships
+accounts ||--o| customer_profiles : "1:0..1 has profile"
+accounts ||--o| agent_profiles : "1:0..1 has profile"
+accounts ||--|| wallets : "1:1 owns"
+
+' Wallet & Ledger Relationships
+wallets ||--o{ holds : "1:N reserves"
+wallets ||--o{ ledger_entries : "1:N projected from"
+ledger_transactions ||--|{ ledger_entries : "2+ balanced postings"
+
+' Catalog Relationships
+billers ||--|{ biller_services : "1:N offers"
+biller_services ||--|{ service_input_fields : "1:N requires fields"
+biller_services ||--|| fee_rules : "1:1 fee rules"
+billers ||--o{ promotions : "1:N runs promotions"
+
+' Payment Relationships
+accounts ||--o{ payments : "1:N debtor customer"
+accounts |o--o{ payments : "agent"
+biller_services ||--o{ payments : "1:N target service"
+billers ||--o{ payments : "1:N target biller"
+payments ||--o| holds : "reservation"
+payments ||--o| agent_commissions : "commission"
+accounts ||--o{ agent_commissions : "1:N agent credited"
+
+' Idempotency
+accounts ||--o{ idempotency_records : "1:N scoped keys"
+
+' Notifications
+payments ||--o{ notifications : "1:N triggers"
+notifications ||--o{ notification_attempts : "1:N logs attempts"
+
+' Callbacks & Reconciliation
+billers ||--o{ biller_callbacks : "1:N receives"
+payments |o--o{ biller_callbacks : "0..1:N associated"
+
+billers ||--o{ reconciliation_batches : "1:N batches"
+reconciliation_batches ||--o{ reconciliation_records : "1:N records"
+payments |o--o{ reconciliation_records : "match"
+
+holds |o--|{ ledger_transactions
+ledger_transactions |o--o{ audit_logs
+accounts ||--o{ bill_inquiries : payer
+accounts |o--o{ bill_inquiries : agent
+biller_services ||--o{ bill_inquiries
+bill_inquiries ||--o| payments
+payments ||--|{ payment_history
+payments |o--|| idempotency_records
+billers ||--o{ reconciliation_records
+
+note bottom of idempotency_records
+  Unique (account_id, idempotency_key).
+  Filtered unique payment_id when present.
+end note
+note bottom of audit_logs
+  Require an actor ID or a system role.
+  Each posting group needs an audit link.
+end note
+note bottom of biller_callbacks
+  Unique (biller_id, callback_reference).
+  Log duplicate delivery with no new posting.
+end note
+note bottom of payment_history
+  Unique (payment_id, sequence_no).
+end note
+@enduml
