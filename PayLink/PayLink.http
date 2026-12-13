@@ -1,6 +1,12 @@
-@PayLink_HostAddress = http://localhost:5243
-
-GET {{PayLink_HostAddress}}/weatherforecast/
-Accept: application/json
+@host = http://localhost:8080
+GET {{host}}/health
 
 ###
+GET {{host}}/ready
+
+###
+GET {{host}}/swagger/v1/swagger.json
+
+### Original template endpoint
+GET {{host}}/weatherforecast
+Accept: application/json

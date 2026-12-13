@@ -1,0 +1,39 @@
+@startuml
+skinparam defaultFontName DejaVu Sans
+skinparam defaultFontColor #203644
+skinparam ArrowColor #466174
+skinparam shadowing false
+skinparam titleFontColor #814E3D
+skinparam classBackgroundColor #FAF7F3
+skinparam classBorderColor #94634D
+skinparam classHeaderBackgroundColor #F1E4DD
+skinparam sequenceParticipantBackgroundColor #F1E4DD
+skinparam sequenceParticipantBorderColor #94634D
+skinparam noteBackgroundColor #FBF2DF
+skinparam noteBorderColor #AB8768
+title PayLink | Payment lifecycle
+skinparam stateBackgroundColor #FAF7F3
+skinparam stateBorderColor #94634D
+[*] --> Initiated
+Initiated --> FundsHeld : T1  Checks pass and funds cover total\n/ reserve total
+Initiated --> Rejected : T2  Check fails or insufficient funds\n/ no reservation
+FundsHeld --> SentToBiller : T3  Dispatch with unique reference
+SentToBiller --> Completed : T4  Confirmed / capture once
+SentToBiller --> Failed : T5  Definitive refusal
+SentToBiller --> Unknown : T6  No reply by timeout\n/ preserve hold
+Unknown --> Completed : T7  Late confirmation\n/ capture once
+Unknown --> Failed : T8  Definitive refusal or\nconfirmed nonpayment
+Failed --> Refunded : T9  Release once / notify
+Rejected --> [*]
+Completed --> [*]
+Refunded --> [*]
+note left of SentToBiller
+  A timely Accepted response
+  awaits a callback in this state.
+end note
+note right of Unknown
+  Keep the hold. Query status at
+  +1, +5 and +15 minutes, then
+  await reconciliation in Unknown.
+end note
+@enduml
