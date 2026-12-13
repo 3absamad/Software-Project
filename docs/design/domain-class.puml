@@ -1,0 +1,480 @@
+@startuml
+skinparam defaultFontName DejaVu Sans
+skinparam defaultFontColor #203644
+skinparam ArrowColor #466174
+skinparam shadowing false
+skinparam titleFontColor #814E3D
+skinparam classBackgroundColor #FAF7F3
+skinparam classBorderColor #94634D
+skinparam classHeaderBackgroundColor #F1E4DD
+skinparam sequenceParticipantBackgroundColor #F1E4DD
+skinparam sequenceParticipantBorderColor #94634D
+skinparam noteBackgroundColor #FBF2DF
+skinparam noteBorderColor #AB8768
+title PayLink Platform - Domain Class Diagram (Technology-Independent)
+
+skinparam classAttributeIconSize 0
+skinparam packageStyle rectangle
+skinparam shadowing false
+
+package "Identity & Account Domain" {
+  enum AccountRole {
+    CUSTOMER
+    AGENT
+    ADMIN
+    SUPPORT
+  }
+
+  enum AccountStatus {
+    ACTIVE
+    BLOCKED
+    SUSPENDED
+  }
+
+  enum VerificationLevel {
+    BASIC
+    VERIFIED
+  }
+
+  class Account {
+    - id: UUID
+    - phone: String
+    - email: String
+    - passwordHash: String
+    - role: AccountRole
+    - status: AccountStatus
+    - isBlocked: Boolean
+    - blockedUntil: DateTime
+    - createdAt: DateTime
+    - updatedAt: DateTime
+    + block(reason: String): void
+    + unblock(): void
+    + isOperationPermitted(): Boolean
+    + getEffectiveDailyLimit(): Decimal
+  }
+
+  class CustomerProfile {
+    - id: UUID
+    - accountId: UUID
+    - nationalId: String
+    - fullName: String
+    - verificationLevel: VerificationLevel
+    + effectiveDailyLimit(): Decimal
+    - createdAt: DateTime
+    + upgradeToVerified(nationalId: String): void
+  }
+
+  class AgentProfile {
+    - id: UUID
+    - accountId: UUID
+    - terminalId: String
+    - shopName: String
+    - location: String
+    - floatLimit: Decimal [0..1]
+    - createdAt: DateTime
+    + validateTerminal(terminalId: String): Boolean
+  }
+
+  Account "1" *-- "0..1" CustomerProfile : composed of >
+  Account "1" *-- "0..1" AgentProfile : composed of >
+}
+
+package "Wallet & Authoritative Ledger Domain" {
+  enum LedgerEntryType {
+    CREDIT
+    DEBIT
+  }
+
+  enum HoldStatus {
+    ACTIVE
+    CAPTURED
+    RELEASED
+  }
+
+
+  class Wallet {
+    - id: UUID
+    - accountId: UUID
+    - availableBalance: Decimal
+    - heldBalance: Decimal
+    - currency: String
+    - version: Long
+    - lastReconciledAt: DateTime
+    - updatedAt: DateTime
+    + placeHold(amount: Decimal, paymentId: UUID): Hold
+    + captureHold(holdId: UUID, principal: Decimal, fee: Decimal): void
+    + releaseHold(holdId: UUID): void
+    + credit(amount: Decimal, reason: String): void
+    + reconcileAgainstLedger(): BalanceReconciliationResult
+  }
+
+  note top of Wallet
+    **Financial Invariant & Projection Model:**
+    LedgerEntry records are the authoritative financial truth.
+    availableBalance & heldBalance are cached projections
+    synchronized atomically within double-entry transactions.
+    Direct balance overwrites are strictly prohibited.
+  end note
+
+  class Hold {
+    - id: UUID
+    - walletId: UUID
+    - paymentId: UUID
+    - amount: Decimal
+    - status: HoldStatus
+    - createdAt: DateTime
+    - resolvedAt: DateTime
+    + capture(): void
+    + release(): void
+    + isActive(): Boolean
+  }
+
+  class LedgerTransaction {
+    - id: UUID
+    - transactionNumber: String
+    - holdId: UUID [0..1]
+    - description: String
+    - timestamp: DateTime
+    - totalDebits: Decimal
+    - totalCredits: Decimal
+    + isBalanced(): Boolean
+    + addEntry(entry: LedgerEntry): void
+  }
+
+  class LedgerEntry {
+    - id: UUID
+    - transactionId: UUID
+    - walletId: UUID
+    - entryType: LedgerEntryType
+    - amount: Decimal
+    - accountHead: String
+    - runningBalance: Decimal
+    - createdAt: DateTime
+    + isImmutable(): Boolean
+  }
+
+  Account "1" *-- "1" Wallet : owns >
+  Wallet "1" o-- "0..*" Hold : reserves funds in >
+  Wallet "1" o-- "0..*" LedgerEntry : projected from >
+  LedgerTransaction "1" *-- "2..*" LedgerEntry : consists of >
+  Hold "0..1" -- "1..*" LedgerTransaction : postings >
+}
+
+package "Biller Catalog Domain" {
+  enum BillerProtocol {
+    REST_JSON
+    SOAP_XML
+    ASYNC_REST_CALLBACK
+    BATCH_CSV
+  }
+
+  enum CatalogStatus {
+    ACTIVE
+    DISABLED
+  }
+
+  class Biller {
+    - id: UUID
+    - code: String
+    - name: String
+    - protocol: BillerProtocol
+    - timeoutSeconds: Integer
+    - status: CatalogStatus
+    - createdAt: DateTime
+    + isActive(): Boolean
+  }
+
+  class BillerService {
+    - id: UUID
+    - billerId: UUID
+    - code: String
+    - name: String
+    - minAmount: Decimal
+    - maxAmount: Decimal
+    - status: CatalogStatus
+    + validateAmountBounds(amount: Decimal): Boolean
+  }
+
+  class ServiceInputField {
+    - id: UUID
+    - serviceId: UUID
+    - fieldName: String
+    - fieldLabel: String
+    - fieldType: String
+    - isRequired: Boolean
+    - validationRegex: String
+    + validate(value: String): Boolean
+  }
+
+  Biller "1" *-- "1..*" BillerService : provides >
+  BillerService "1" *-- "1..*" ServiceInputField : requires >
+}
+
+package "Fees & Commissions Domain" {
+  enum FeeType {
+    FIXED
+    PERCENTAGE
+    TIERED
+  }
+
+  class FeeRule {
+    - id: UUID
+    - serviceId: UUID
+    - feeType: FeeType
+    - fixedAmount: Decimal
+    - percentageRate: Decimal
+    - minFee: Decimal
+    - tieredThreshold: Decimal
+    - tieredLowFee: Decimal
+    - tieredHighFee: Decimal
+    + calculateFee(amount: Decimal): Decimal
+  }
+
+  class Promotion {
+    - id: UUID
+    - billerId: UUID
+    - startDate: DateTime
+    - endDate: DateTime
+    - promotionalFee: Decimal
+    - status: CatalogStatus
+    + isApplicable(billerId: UUID, atDate: DateTime): Boolean
+  }
+
+  class AgentCommission {
+    - id: UUID
+    - paymentId: UUID
+    - agentAccountId: UUID
+    - commissionRate: Decimal
+    - commissionAmount: Decimal
+    - isCredited: Boolean
+    - createdAt: DateTime
+    + computeCommission(serviceFee: Decimal): Decimal
+  }
+
+  BillerService "1" -- "1" FeeRule : governed by >
+  Biller "1" -- "0..*" Promotion : runs >
+}
+
+package "Payment Processing Domain" {
+  enum PaymentStatus {
+    Initiated
+    FundsHeld
+    SentToBiller
+    Completed
+    Failed
+    Unknown
+    Rejected
+    Refunded
+  }
+
+  class Payment {
+    - id: UUID
+    - paymentReference: String
+    - inquiryId: UUID
+    - customerAccountId: UUID
+    - agentAccountId: UUID [0..1]
+    - serviceId: UUID
+    - billerId: UUID
+    - billAmount: Decimal
+    - serviceFee: Decimal
+    - totalAmount: Decimal
+    - status: PaymentStatus
+    - billerReference: String
+    - billerConfirmationNumber: String
+    - failureReason: String
+    - createdAt: DateTime
+    - completedAt: DateTime
+    + canTransitionTo(targetState: PaymentStatus): Boolean
+    + transitionTo(targetState: PaymentStatus): void
+    + isTerminal(): Boolean
+  }
+
+  class IdempotencyRecord {
+    - id: UUID
+    - paymentId: UUID [0..1]
+    - idempotencyKey: String
+    - accountId: UUID
+    - requestHash: String
+    - status: String
+    - responseStatusCode: Integer
+    - responseBody: String
+    - expiresAt: DateTime
+    - createdAt: DateTime
+    + isExpired(): Boolean
+  }
+
+  class PaymentHistory {
+    - paymentId: UUID
+    - sequenceNo: Integer
+    - actor: String
+    - state: PaymentStatus
+    - reason: String
+    - occurredAt: DateTime
+  }
+  class BillInquiry {
+    - id: UUID
+    - customerAccountId: UUID
+    - agentAccountId: UUID [0..1]
+    - serviceId: UUID
+    - subscriber: String
+    - amount: Decimal
+    - fee: Decimal
+    - expiresAt: DateTime
+  }
+  BillInquiry "1" -- "0..1" Payment
+  Payment "1" *-- "1..*" PaymentHistory
+  Payment "0..*" -- "1" Account : debtor customer >
+  Payment "0..*" -- "0..1" Account : assisting agent >
+  Payment "0..*" -- "1" BillerService : targets >
+  Payment "1" -- "0..1" Hold : locks funds via >
+  Payment "1" -- "0..1" AgentCommission : generates >
+  Payment "0..1" -- "1" IdempotencyRecord : guarded by >
+}
+
+package "Biller Integration Adapters (Hexagonal Architecture)" {
+  interface BillerAdapter {
+    + queryBill(billerCode: String, parameters: Map): BillInquiryResult
+    + executePayment(paymentRef: String, parameters: Map, amount: Decimal): BillerPaymentResponse
+    + checkStatus(paymentRef: String): BillerStatusResponse
+  }
+
+  class ElectroCoAdapter implements BillerAdapter {
+    - restClient: Object
+    + queryBill(billerCode: String, parameters: Map): BillInquiryResult
+    + executePayment(paymentRef: String, parameters: Map, amount: Decimal): BillerPaymentResponse
+    + checkStatus(paymentRef: String): BillerStatusResponse
+  }
+
+  class AquaCoAdapter implements BillerAdapter {
+    - soapClient: Object
+    + queryBill(billerCode: String, parameters: Map): BillInquiryResult
+    + executePayment(paymentRef: String, parameters: Map, amount: Decimal): BillerPaymentResponse
+    + checkStatus(paymentRef: String): BillerStatusResponse
+  }
+
+  class TopUpNetAdapter implements BillerAdapter {
+    - asyncRestClient: Object
+    + queryBill(billerCode: String, parameters: Map): BillInquiryResult
+    + executePayment(paymentRef: String, parameters: Map, amount: Decimal): BillerPaymentResponse
+    + checkStatus(paymentRef: String): BillerStatusResponse
+    + handleCallback(payload: Map): CallbackResult
+  }
+
+  class NetCoBatch <<optional>> {
+    + exportDailyCsv()
+    + importResults()
+  }
+
+  class BillerCallback {
+    - callbackReference: String
+    - billerId: UUID
+    - paymentId: UUID [0..1]
+    - status: String
+    - receivedAt: DateTime
+  }
+  Biller "1" -- "0..*" BillerCallback
+  Payment "0..1" -- "0..*" BillerCallback
+
+  Biller "1" .. BillerAdapter : connects via >
+}
+
+package "Notifications & Auditing Domain" {
+  enum NotificationChannel {
+    SMS
+    PUSH
+    EMAIL
+  }
+
+  enum DeliveryStatus {
+    PENDING
+    DELIVERED
+    FAILED
+    UNDELIVERED
+  }
+
+  class Notification {
+    - id: UUID
+    - paymentId: UUID
+    - recipient: String
+    - channel: NotificationChannel
+    - messageBody: String
+    - status: DeliveryStatus
+    - retryCount: Integer
+    - createdAt: DateTime
+    + recordAttempt(success: Boolean, errorMsg: String): void
+  }
+
+  class NotificationAttempt {
+    - id: UUID
+    - notificationId: UUID
+    - attemptNumber: Integer
+    - isSuccess: Boolean
+    - errorMessage: String
+    - attemptedAt: DateTime
+  }
+
+  class AuditLog {
+    - reason: String
+    - ledgerTransactionId: UUID [0..1]
+    - id: UUID
+    - actorId: UUID
+    - actorRole: String
+    - action: String
+    - resourceType: String
+    - resourceId: String
+    - payloadSnapshot: JSON
+    - ipAddress: String
+    - timestamp: DateTime
+  }
+
+  LedgerTransaction "0..1" -- "0..*" AuditLog
+  Notification "1" *-- "0..*" NotificationAttempt : tracks >
+  Payment "1" -- "0..*" Notification : triggers >
+}
+
+package "Fraud & Reconciliation Domain" {
+  class FraudRule {
+    - id: UUID
+    - ruleName: String
+    - ruleType: String
+    - thresholdValue: Decimal
+    - timeWindowSeconds: Integer
+    - isEnabled: Boolean
+    + evaluate(account: Account, payment: Payment): Boolean
+  }
+
+  enum MatchStatus {
+    MATCHED
+    CRITICAL_SETTLEMENT_DISCREPANCY
+    UNACKNOWLEDGED_BY_BILLER
+  }
+
+  class ReconciliationRecord {
+    - id: UUID
+    - batchId: UUID
+    - billerId: UUID
+    - settlementDate: Date
+    - paymentId: UUID
+    - externalReference: String
+    - settlementAmount: Decimal
+    - matchStatus: MatchStatus
+    - discrepancyReason: String
+    - createdAt: DateTime
+  }
+
+  class ReconciliationBatch {
+    - id: UUID
+    - billerId: UUID
+    - batchDate: Date
+    - totalRecords: Integer
+    - totalDiscrepancies: Integer
+    - status: String
+    - processedAt: DateTime
+  }
+
+  Biller "1" -- "0..*" ReconciliationBatch
+  ReconciliationBatch "1" *-- "0..*" ReconciliationRecord : contains >
+  Payment "0..1" -- "0..*" ReconciliationRecord : matched against >
+}
+
+@enduml

@@ -1,0 +1,50 @@
+@startuml
+skinparam defaultFontName DejaVu Sans
+skinparam defaultFontColor #203644
+skinparam ArrowColor #466174
+skinparam shadowing false
+skinparam titleFontColor #814E3D
+skinparam classBackgroundColor #FAF7F3
+skinparam classBorderColor #94634D
+skinparam classHeaderBackgroundColor #F1E4DD
+skinparam sequenceParticipantBackgroundColor #F1E4DD
+skinparam sequenceParticipantBorderColor #94634D
+skinparam noteBackgroundColor #FBF2DF
+skinparam noteBorderColor #AB8768
+title PayLink | Release a failed payment
+hide footbox
+autonumber
+participant "Biller adapter" as B
+control "Payments" as P
+control "Wallet" as W
+database "SQL Server" as D
+control "Notifications" as N
+actor "Customer" as C
+B -> P : Definitive refusal with payment reference
+P -> D : Begin transaction and lock payment and hold
+alt Terminal state or repeated event
+  P -> D : Log and commit without changing money
+else Unproven outcome or illegal source state
+  P -> D : Leave hold unchanged, record investigation and commit
+else Refusal from SentToBiller or Unknown
+  P -> D : Record Failed with reason in history
+  P -> W : Release active hold for this payment
+  W -> D : Conditional release of 352.50 EGP
+  alt Active hold released
+    W -> D : Debit held 352.50 and credit available 352.50
+    W -> D : Append linked audit entry
+    W --> P : Release confirmed
+    P -> D : Record Refunded and stage one failure event
+    P -> D : Commit ledger, audit, state and event together
+    D ->> N : Relay after commit
+    N ->> C : SMS and push with reason and amount restored
+  else Missing or inconsistent hold
+    W --> P : Cannot prove release
+    P -> D : Roll back and raise operational alert
+  end
+end
+note over P,W
+  An unresolved timeout remains Unknown.
+  A dispute for Completed is a separate request.
+end note
+@enduml

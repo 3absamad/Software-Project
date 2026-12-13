@@ -1,35 +1,59 @@
 services:
+  sql-init:
+    image: mcr.microsoft.com/dotnet/aspnet:8.0
+    user: "0:0"
+    entrypoint: ["/bin/bash", "/init-env.sh", "--volume"]
+    environment:
+      MSSQL_SA_PASSWORD: "${MSSQL_SA_PASSWORD:-}"
+    volumes:
+      - ./scripts/init-env.sh:/init-env.sh:ro
+      - sql_credential:/run/paylink
+    restart: "no"
+  sql:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    depends_on:
+      sql-init:
+        condition: service_completed_successfully
+    group_add: ["20001"]
+    environment:
+      ACCEPT_EULA: "Y"
+    volumes:
+      - paylink_db:/var/opt/mssql
+      - sql_credential:/run/paylink:ro
+    command:
+      - /bin/bash
+      - -ec
+      - |
+        MSSQL_SA_PASSWORD="$$(cat /run/paylink/sa-password)"
+        export MSSQL_SA_PASSWORD
+        exec /opt/mssql/bin/sqlservr
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          SQLCMDPASSWORD="$$(cat /run/paylink/sa-password)"
+          /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -Q 'SELECT 1' -b -o /dev/null
+      interval: 5s
+      timeout: 5s
+      retries: 36
+      start_period: 15s
   api:
     build:
-      context: ./PayLink
-      dockerfile: ../Dockerfile  
-    container_name: paylink-api
-    ports:
-      - "8080:8080"
+      context: .
+      dockerfile: Dockerfile
+    group_add: ["20001"]
+    volumes:
+      - sql_credential:/run/paylink:ro
     environment:
-      ASPNETCORE_URLS: http://+:8080
-      ConnectionStrings__DefaultConnection: "Server=sql;Database=PayLinkDB;User Id=sa;Password=PayLink_Pass123;TrustServerCertificate=True;"
+      ASPNETCORE_URLS: "http://+:8080"
       ASPNETCORE_ENVIRONMENT: Development
+      ConnectionStrings__DefaultConnection: "Server=sql;Database=PayLinkDB;User Id=sa;TrustServerCertificate=True;"
+      PayLink__SqlPasswordFile: /run/paylink/sa-password
     depends_on:
       sql:
         condition: service_healthy
-
-  sql:
-    image: mcr.microsoft.com/mssql/server:2022-latest
-    container_name: paylink-sql
-    environment:
-      ACCEPT_EULA: "Y"
-      MSSQL_SA_PASSWORD: "PayLink_Pass123"
     ports:
-      - "1433:1433"
-    volumes:
-      - sql_data2:/var/opt/mssql
-    healthcheck:
-      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P PayLink_Pass123 -Q 'SELECT 1' || exit 1"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-
+      - "127.0.0.1:${PAYLINK_PORT:-8080}:8080"
 volumes:
-  sql_data2:
-
+  paylink_db:
+  sql_credential:

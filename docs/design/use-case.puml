@@ -1,0 +1,131 @@
+@startuml
+skinparam defaultFontName DejaVu Sans
+skinparam defaultFontColor #203644
+skinparam ArrowColor #466174
+skinparam shadowing false
+skinparam titleFontColor #814E3D
+skinparam classBackgroundColor #FAF7F3
+skinparam classBorderColor #94634D
+skinparam classHeaderBackgroundColor #F1E4DD
+skinparam sequenceParticipantBackgroundColor #F1E4DD
+skinparam sequenceParticipantBorderColor #94634D
+skinparam noteBackgroundColor #FBF2DF
+skinparam noteBorderColor #AB8768
+title PayLink Platform - Use-Case Diagram (Criterion 2)
+
+left to right direction
+skinparam packageStyle rectangle
+skinparam shadowing false
+skinparam monochrome false
+skinparam actorStyle awesome
+
+' Primary Human Actors
+actor "Customer" as Customer #LightBlue
+actor "Retail Agent" as Agent #LightGreen
+actor "Support Employee" as Support #LightYellow
+actor "System Administrator" as Admin #LightCoral
+
+' Secondary External System Actors
+actor "External Biller" as Biller #LightGray
+actor "Notification Provider" as NotifProvider #LightCyan
+
+rectangle "PayLink Digital Wallet & Utility Payment System" {
+
+  package "Account & Wallet Management" {
+    usecase "Register Account" as UC_Register
+    usecase "Upgrade Verification Level" as UC_Upgrade
+    usecase "View Wallet Balance" as UC_ViewBalance
+    usecase "View Transaction History" as UC_ViewHistory
+    usecase "Top Up Wallet" as UC_TopUp
+  }
+
+  package "Biller Discovery & Inquiry" {
+    usecase "Browse Billers & Services" as UC_Browse
+    usecase "Perform Bill Inquiry" as UC_Inquire
+    usecase "View Service Fee and Total" as UC_ViewFee
+  }
+
+  package "Payment Execution" {
+    usecase "Release Failed Payment Hold" as UC_Release
+    usecase "Pay Bill" as UC_PayBill
+    usecase "Pay on Behalf of Customer" as UC_PayAssisted
+    usecase "Enforce Idempotency Key" as UC_Idempotency
+    usecase "Validate Fraud & Limits" as UC_FraudCheck
+    usecase "Reserve Funds (Hold)" as UC_HoldFunds
+    usecase "Dispatch Biller Payment" as UC_DispatchBiller
+    usecase "Capture Ledger Entries" as UC_Ledger
+    usecase "Credit Agent Commission" as UC_Commission
+  }
+
+  package "Disputes, Notifications & Support" {
+    usecase "Request Completed-Payment Refund (optional)" as UC_RequestRefund
+    usecase "Deliver Payment Notifications" as UC_ReceiveNotif
+    usecase "Search Payment by Reference" as UC_SearchPayment
+    usecase "Block / Unblock Account" as UC_BlockAccount
+    usecase "Review Refund Request (optional)" as UC_ApproveRefund
+  }
+
+  package "Administration & Financial Operations" {
+    usecase "Manage Billers & Services" as UC_ManageBillers
+    usecase "Manage Fees and Limits" as UC_ManageFeesLimits
+    usecase "Perform Reconciliation" as UC_Reconciliation
+    usecase "View Daily Payment Statistics (optional)" as UC_ViewStats
+  }
+}
+
+' Customer Interactions
+Customer -- UC_Register
+Customer -- UC_Upgrade
+Admin -- UC_Upgrade
+Customer -- UC_ViewBalance
+Customer -- UC_ViewHistory
+Customer -- UC_TopUp
+Customer -- UC_Browse
+Customer -- UC_Inquire
+Customer -- UC_PayBill
+Customer -- UC_RequestRefund
+Customer -- UC_ReceiveNotif
+
+' Retail Agent Interactions
+Agent -- UC_ViewBalance
+Agent -- UC_ViewHistory
+Agent -- UC_TopUp
+Agent -- UC_Browse
+Agent -- UC_Inquire
+Agent -- UC_PayAssisted
+
+' Support Employee Interactions
+Support -- UC_SearchPayment
+Support -- UC_BlockAccount
+Support -- UC_ApproveRefund
+Support -- UC_Reconciliation
+
+' Administrator Interactions
+Admin -- UC_ManageBillers
+Admin -- UC_ManageFeesLimits
+Admin -- UC_Reconciliation
+Admin -- UC_ViewStats
+
+' External System Interactions
+Biller -- UC_Inquire : <<inquiry request>>
+Biller -- UC_DispatchBiller : <<execute payment>>
+Biller -- UC_Reconciliation : <<provide settlement file>>
+NotifProvider -- UC_ReceiveNotif : <<deliver SMS / Push>>
+
+' Use-Case Relationships
+UC_Inquire ..> UC_ViewFee : <<include>>
+
+UC_PayBill ..> UC_Idempotency : <<include>>
+UC_FraudCheck ..> UC_PayBill : <<extend>>\n[new request]
+UC_HoldFunds ..> UC_PayBill : <<extend>>\n[eligible]
+UC_DispatchBiller ..> UC_PayBill : <<extend>>\n[funds held]
+UC_Ledger ..> UC_PayBill : <<extend>>\n[confirmed]
+UC_ReceiveNotif ..> UC_PayBill : <<extend>>\n[outcome available]
+
+UC_PayAssisted ..> UC_PayBill : <<include>>
+UC_Commission ..> UC_PayAssisted : <<extend>>\n[confirmed with agent]
+
+' Support reviews an existing case in a separate session.
+
+UC_Release ..> UC_PayBill : <<extend>>\n[definitive refusal]
+@enduml
