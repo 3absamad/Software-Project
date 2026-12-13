@@ -1,16 +1,16 @@
 # PayLink · Member 3 — Billers, Mocks & ElectroCo v2
 
-## تعليمات لصاحب الجزء
+## Instructions for the team member
 
-أنت مسؤول عن الكتالوج والشركات الوهمية والتوصيل بيها. خلّي النسخة الأولى من ElectroCo شغالة ومختبرة قبل تغيير v2، عشان يبان بالضبط إيه اللي اتغيّر.
+You own the biller catalog, mock providers and integration adapters. Get ElectroCo v1 working and tested before implementing v2. Keep the v2 change separate so reviewers can see exactly what changed.
 
-افتح نسخة المشروع من فرعك في Codex أو أي مساعد يقدر يعدّل الملفات، وابعت له الملف ده كامل مع الجملة دي.
+Open the project on your feature branch in a coding assistant that can edit files. Attach this entire file and send the following prompt.
 
-> اقرأ الملف كله ونفّذ دور M3 بس في المشروع المفتوح. ابدأ بالاختبار المطلوب، واحفظ مراحل TDD بالترتيب. كمّل تنفيذ واختبار وتوثيق، واشرح لي بالعربي اللي عملته وإزاي أجربه وأناقشه.
+> Read the entire file and implement only the M3 assignment in this repository. Start with the specified failing test and keep the TDD steps in order. Implement, test and document the changes. Explain what changed, how to test it and how to discuss it during the review. Write all project files and recorded explanations in English.
 
 ## Instruction to the coding assistant
 
-Act as the .NET 8 engineer for M3 only. Implement the assigned slice in the opened PayLink repo. Read the entire handoff first. Briefly state what already exists, then work through implementation, verification and evidence in this session. A plan alone is insufficient. If only this prompt is available, request the shared PayLink-Start folder or private clone rather than inventing an incompatible repository.
+Act as the .NET 8 engineer for M3 only. Implement the assigned slice in the opened PayLink repo. Read the entire handoff first. Briefly state what already exists, then work through implementation, verification and evidence in this session. A plan alone is insufficient. If only this prompt is available, ask for the shared PayLink project folder or a private clone before writing code.
 
 | Item | Assignment |
 |---|---|
@@ -80,4 +80,4 @@ Return inquiryId, amount, fee and total. POST /payments takes `{"inquiryId":"<uu
 - For the specified feature, run a real failing behavior test first, record the failure, make it pass, then clean up and rerun. Save red, green and refactor as separate local commits if authorized. If Git commits are unavailable, stop at each checkpoint with exact staging instructions so the user can preserve evidence before continuing. A missing SDK or compilation typo is not a red behavior test. Identify the actual AI tool in any commit it wrote more than half of. Never fabricate history, tool names, critiques, dates or pass counts.
 - Start with `dotnet restore tests/PayLink.Tests/PayLink.Tests.csproj`. Run `dotnet test tests/PayLink.Tests/PayLink.Tests.csproj -c Release --collect:"XPlat Code Coverage"` and the appropriate filtered tests, plus `dotnet format whitespace PayLink/PayLink.csproj --verify-no-changes`. Where dependencies are present run `docker compose up -d --build` and `bash scripts/smoke.sh`. Check real API/database behavior after integration. Distinguish passed, failed, blocked and unrun checks.
 - Keep your own English evidence file updated. Follow `docs/team/EVIDENCE.md`. Capture your actual prompt and answer, a reasoned verdict and genuine rejected/fixed suggestions. Aim for two substantive entries per member. Team minimum is five new entries and five real rejected/fixed AI suggestions with reasons. For each assigned pattern show problem, prior code, refactoring prompt and answer, critique, final code, path and tests. Link real commits or snippets. Capture the first version before refactoring.
-- Finish with an Egyptian Arabic summary of implemented behavior, files changed, exact commands/results, missing dependencies and the next person to contact. Include a sample call and explain one failure path well enough for a 20-minute live change with a test and 10 minutes of questions. Explain your code to the student. Do not mark pending integration as passed.
+- Finish with an English summary of implemented behavior, files changed, exact commands/results, missing dependencies and the next person to contact. Include a sample call and explain one failure path well enough for a 20-minute live change with a test and 10 minutes of questions. Explain your code to the student. Do not mark pending integration as passed.

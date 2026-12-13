@@ -1,6 +1,6 @@
 # PayLink | Phase 2 starter
 
-**ابدأ من هنا.** دي نسخة البداية المشتركة لفريق PayLink. ارفع محتويات المجلد مرة واحدة على الريبو الخاص بعد مراجعتها. بعد دمج نسخة البداية، كل عضو يعمل clone لنفس الريبو ويفتح فرعه ويطلب من الـAI تنفيذ الملف الخاص بيه. [خطوات الرفع والتقسيم بالعربي](docs/team/START-HERE-AR.md).
+**[Start with the team guide](docs/team/START-HERE.md).** After the setup pull request is reviewed and merged, create your branch from the same commit on `main` as the rest of the team. Open the assignment below for your role. Write all project files, including comments, instructions and explanations, in English.
 
 | Member | Open this prompt in your coding assistant | Branch | Reviewer |
 |---|---|---|---|
