@@ -21,6 +21,6 @@ For the documents, run `python3 scripts/check-phase1.py` from the root. This che
 
 ## Correction audit
 
-The recorded baseline is the 60-file starter revision from 13 December. The active repository root is the directory that contains compose.yaml and this docs folder. The [Arabic audit](PayLink-Audit-AR.md) includes the before/after checklist and the [traceability matrix](requirements-traceability.md) identifies owners and measurement dependencies.
+The recorded baseline is the 60-file starter revision from 13 December. The active repository root is the directory that contains compose.yaml and this docs folder. The [correction audit](PayLink-Audit.md) includes the before/after checklist and the [traceability matrix](requirements-traceability.md) identifies owners and measurement dependencies.
 
 The command `python3 scripts/check-phase1.py` compares document structure, priority assignments, story scenarios, decision rows and transition sets. It is a consistency check. It cannot demonstrate financial correctness, successful compilation, a green workflow or a real deployment.
