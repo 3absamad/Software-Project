@@ -13,6 +13,7 @@ public static class AccountsRegistration
     {
         services.AddScoped<IWallet, WalletService>();
         services.AddScoped<AccountService>();
+        services.AddScoped<WalletTopUpService>();
         services.AddScoped<IPasswordHasher<Account>, PasswordHasher<Account>>();
         services.AddScoped<AccountCookieEvents>();
         services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
