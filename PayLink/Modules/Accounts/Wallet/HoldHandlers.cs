@@ -72,7 +72,10 @@ internal sealed class LedgerHoldHandler(PayLinkDbContext db, TimeProvider clock)
         var id = Guid.NewGuid();
         db.Set<LedgerTransaction>().Add(new LedgerTransaction
         {
-            Id = id, PaymentId = order.PaymentId, Operation = "hold", At = clock.GetUtcNow()
+            Id = id,
+            PaymentId = order.PaymentId,
+            Operation = "hold",
+            At = clock.GetUtcNow()
         });
         db.Set<LedgerEntry>().AddRange(
             new LedgerEntry { Id = Guid.NewGuid(), TransactionId = id, AccountId = order.AccountId, Bucket = "available", Amount = -order.Price.Total },
