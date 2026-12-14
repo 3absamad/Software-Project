@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+
 namespace PayLink.Modules.Accounts.Wallet;
 public sealed class WalletAccount { public Guid Id { get; set; } }
 public sealed class LedgerTransaction { public Guid Id { get; set; } public Guid? PaymentId { get; set; } public string Operation { get; set; } = ""; public DateTimeOffset At { get; set; } }
