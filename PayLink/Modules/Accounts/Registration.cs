@@ -1,5 +1,6 @@
 using PayLink.Contracts;
 using PayLink.Modules.Accounts.Wallet;
+
 namespace PayLink.Modules;
 public static class AccountsRegistration
 {
