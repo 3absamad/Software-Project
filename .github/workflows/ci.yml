@@ -1,35 +1,67 @@
-
 name: PayLink CI
-
 on:
   push:
-    branches: [ "main" ]
   pull_request:
-    branches: [ "main" ]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
-
+    timeout-minutes: 20
+    env:
+      TESTS: tests/PayLink.Tests/PayLink.Tests.csproj
+      API: PayLink/PayLink.csproj
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup .NET
-        uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: |
-            8.0.x
-            10.0.x
-
-      - name: Restore dependencies
-        run: dotnet restore PayLink/PayLink.csproj
-
-      - name: Build application
-        run: dotnet build PayLink/PayLink.csproj --no-restore
-
-      - name: Check code formatting
-        run: dotnet format PayLink/PayLink.csproj --verify-no-changes
-
-      - name: Run tests
-        run: dotnet test tests/PayLink.Tests/PayLink.Tests.csproj --configuration Release
+          dotnet-version: '8.0.x'
+      - name: Check Phase 1 document consistency
+        run: python3 scripts/check-phase1.py
+      - name: Restore tests and referenced API
+        run: dotnet restore "$TESTS"
+      - name: Build
+        run: dotnet build "$TESTS" --configuration Release --no-restore
+      - name: Check formatting
+        run: |
+          dotnet format whitespace "$API" --verify-no-changes --no-restore
+          dotnet format whitespace "$TESTS" --verify-no-changes --no-restore
+      - name: Lint API and tests
+        run: |
+          dotnet format analyzers "$API" --verify-no-changes --severity warn --no-restore
+          dotnet format analyzers "$TESTS" --verify-no-changes --severity warn --no-restore
+      - name: Run tests with coverage
+        run: dotnet test "$TESTS" -c Release --no-build --collect:"XPlat Code Coverage" --logger "trx;LogFileName=checks.trx" --results-directory artifacts/tests
+      - name: Require executed tests and coverage output
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from xml.etree import ElementTree as ET
+          root = Path("artifacts/tests")
+          counters = ET.parse(root / "checks.trx").find(".//{*}Counters")
+          if counters is None or int(counters.get("passed", 0)) < 1:
+              raise SystemExit("No passing xUnit tests were recorded.")
+          reports = list(root.rglob("coverage.cobertura.xml"))
+          if not reports or not any(int(ET.parse(p).getroot().get("lines-valid", 0)) for p in reports):
+              raise SystemExit("Missing or empty coverage data.")
+          PY
+      - name: Keep coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: starter-test-results
+          path: artifacts/tests/
+          if-no-files-found: warn
+      - name: Build image and smoke test on a temporary runner
+        run: |
+          test ! -e .env
+          docker compose config --quiet
+          docker compose up -d --build
+          bash scripts/smoke.sh
+      - name: Stop temporary stack
+        if: always()
+        run: docker compose down

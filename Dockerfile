@@ -1,17 +1,13 @@
 FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
-
 WORKDIR /src
-
-COPY . .
-
-RUN dotnet restore
-
-RUN dotnet publish -c Release -o /app/publish
+COPY PayLink/PayLink.csproj PayLink/
+RUN dotnet restore PayLink/PayLink.csproj
+COPY PayLink/ PayLink/
+RUN dotnet publish PayLink/PayLink.csproj -c Release --no-restore -o /app/publish
 
 FROM mcr.microsoft.com/dotnet/aspnet:8.0
-
 WORKDIR /app
-
 COPY --from=build /app/publish .
-
+EXPOSE 8080
+USER app
 ENTRYPOINT ["dotnet", "PayLink.dll"]
