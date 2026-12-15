@@ -2,6 +2,7 @@
 using Microsoft.EntityFrameworkCore;
 using PayLink.Contracts;
 using PayLink.Data;
+using PayLink.Modules.Accounts.Fraud;
 
 namespace PayLink.Modules.Accounts.Wallet;
 
@@ -19,8 +20,13 @@ public sealed class WalletService(
         HoldHandler chain = new AmountValidationHandler(
             new WalletLockHandler(db,
                 new IdempotencyHandler(db,
-                    new BalanceValidationHandler(db,
-                        new LedgerHoldHandler(db, clock)))));
+                    new FraudAttemptHandler(db, clock,
+                        new BlockedAccountHandler(db, clock,
+                            new VelocityHandler(db, clock,
+                                new PaymentLimitHandler(db,
+                                    new DailyLimitHandler(db, clock,
+                                        new BalanceValidationHandler(db,
+                                            new LedgerHoldHandler(db, clock))))))))));
 
         return chain.HandleAsync(order, ct);
     }

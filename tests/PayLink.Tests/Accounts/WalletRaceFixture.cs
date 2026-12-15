@@ -6,6 +6,9 @@ public sealed class WalletRaceFixture(PayLinkDbContext db) : IWalletRaceFixture
 {
     public async Task SeedAsync(Guid accountId, decimal amount)
     {
+        db.Set<PayLink.Modules.Accounts.Account>().Add(new PayLink.Modules.Accounts.Account
+        { Id = accountId, Phone = accountId.ToString("N"), CreatedAt = DateTimeOffset.UtcNow });
+        db.Set<PayLink.Modules.Accounts.CustomerProfile>().Add(new PayLink.Modules.Accounts.CustomerProfile { AccountId = accountId });
         var id = Guid.NewGuid();
         db.Set<WalletAccount>().Add(new WalletAccount { Id = accountId });
         db.Set<LedgerTransaction>().Add(new LedgerTransaction { Id = id, Operation = "topup", At = DateTimeOffset.UtcNow });
