@@ -89,7 +89,7 @@ public sealed class WalletService(
                 x.Bucket == "held" &&
                 x.Amount == price.Total, ct);
 
-        if (!validHold)
+        if (!validHold || hold.Principal != price.Amount)
             throw new InvalidOperationException("payment_mismatch");
 
         var operation = capture ? "capture" : "release";

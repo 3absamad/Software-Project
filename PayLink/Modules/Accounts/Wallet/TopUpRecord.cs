@@ -23,6 +23,8 @@ public sealed class TopUpRecordMap : IEntityTypeConfiguration<TopUpRecord>
         b.Property(x => x.Amount).HasPrecision(18, 2);
         b.Property(x => x.Source).HasConversion<string>().HasMaxLength(16);
         b.HasOne<LedgerTransaction>().WithMany().HasForeignKey(x => x.LedgerId);
+        b.HasOne<Account>().WithMany().HasForeignKey(x => x.ActorId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<WalletAccount>().WithMany().HasForeignKey(x => x.AccountId).OnDelete(DeleteBehavior.Restrict);
         b.HasIndex(x => x.LedgerId).IsUnique();
     }
 }

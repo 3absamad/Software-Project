@@ -250,6 +250,10 @@ namespace PayLink.Data.Migrations
                     b.Property<Guid?>("PaymentId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<decimal?>("Principal")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
                     b.HasKey("Id");
 
                     b.HasIndex("PaymentId", "Operation")
@@ -288,6 +292,10 @@ namespace PayLink.Data.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("AccountId");
+
+                    b.HasIndex("ActorId");
+
                     b.HasIndex("LedgerId")
                         .IsUnique();
 
@@ -297,7 +305,6 @@ namespace PayLink.Data.Migrations
             modelBuilder.Entity("PayLink.Modules.Accounts.Wallet.WalletAccount", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
                     b.HasKey("Id");
@@ -355,10 +362,31 @@ namespace PayLink.Data.Migrations
 
             modelBuilder.Entity("PayLink.Modules.Accounts.Wallet.TopUpRecord", b =>
                 {
+                    b.HasOne("PayLink.Modules.Accounts.Wallet.WalletAccount", null)
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("PayLink.Modules.Accounts.Account", null)
+                        .WithMany()
+                        .HasForeignKey("ActorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.HasOne("PayLink.Modules.Accounts.Wallet.LedgerTransaction", null)
                         .WithMany()
                         .HasForeignKey("LedgerId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("PayLink.Modules.Accounts.Wallet.WalletAccount", b =>
+                {
+                    b.HasOne("PayLink.Modules.Accounts.Account", null)
+                        .WithOne()
+                        .HasForeignKey("PayLink.Modules.Accounts.Wallet.WalletAccount", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 #pragma warning restore 612, 618

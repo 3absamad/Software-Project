@@ -15,6 +15,7 @@ public sealed class WalletRaceFixture(PayLinkDbContext db) : IWalletRaceFixture
         db.Set<LedgerEntry>().AddRange(
             new LedgerEntry { Id = Guid.NewGuid(), TransactionId = id, AccountId = accountId, Bucket = "available", Amount = amount },
             new LedgerEntry { Id = Guid.NewGuid(), TransactionId = id, Bucket = "funding", Amount = -amount });
+        new PayLink.Modules.Accounts.Audit.AuditService(db).Record(new PayLink.Contracts.AuditItem("system", "topup", id.ToString(), "test_funding", DateTimeOffset.UtcNow), id);
         await db.SaveChangesAsync();
     }
     public async Task<(decimal Available, decimal Held)> ReadAsync(Guid accountId)

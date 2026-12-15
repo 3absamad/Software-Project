@@ -60,6 +60,11 @@ public class WalletSettlementTests
             Assert.Equal(2, transactions.Count);
             foreach (var transaction in transactions)
                 Assert.Equal(0m, await db.Set<LedgerEntry>().Where(x => x.TransactionId == transaction.Id).SumAsync(x => x.Amount));
+            foreach (var transaction in transactions)
+            {
+                var audits = await db.Set<PayLink.Modules.Accounts.Audit.AuditLog>().Where(x => x.LedgerId == transaction.Id && x.Action == transaction.Operation).ToListAsync();
+                Assert.Single(audits);
+            }
             if (capture)
             {
                 var settlement = Assert.Single(transactions, x => x.Operation == "capture");

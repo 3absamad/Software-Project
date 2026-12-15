@@ -48,7 +48,7 @@ internal sealed class IdempotencyHandler(PayLinkDbContext db, HoldHandler next) 
             var held = await db.Set<LedgerEntry>().AsNoTracking().AnyAsync(x =>
                 x.TransactionId == prior.Id && x.AccountId == order.AccountId &&
                 x.Bucket == "held" && x.Amount == order.Price.Total, ct);
-            return held ? new Decision(true, null) : new Decision(false, "payment_mismatch");
+            return held && prior.Principal == order.Price.Amount ? new Decision(true, null) : new Decision(false, "payment_mismatch");
         }
         return await ForwardAsync(order, ct);
     }
@@ -75,6 +75,7 @@ internal sealed class LedgerHoldHandler(PayLinkDbContext db, TimeProvider clock)
         {
             Id = id,
             PaymentId = order.PaymentId,
+            Principal = order.Price.Amount,
             Operation = "hold",
             At = clock.GetUtcNow()
         });

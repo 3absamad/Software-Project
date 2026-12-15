@@ -90,8 +90,8 @@ internal sealed class DailyLimitHandler(PayLinkDbContext db, TimeProvider clock,
                           join hold in transactions on entry.TransactionId equals hold.Id
                           where entry.AccountId == order.AccountId && entry.Bucket == "held" && hold.Operation == "hold" && hold.At >= start && hold.At < end
                           && !transactions.Any(r => r.PaymentId == hold.PaymentId && r.Operation == "release")
-                          select entry.Amount).SumAsync(ct);
-        if (used + order.Price.Total > (verified ? limits.VerifiedDaily : limits.BasicDaily))
+                          select hold.Principal ?? entry.Amount).SumAsync(ct);
+        if (used + order.Price.Amount > (verified ? limits.VerifiedDaily : limits.BasicDaily))
             return new Decision(false, "daily_limit");
         return await ForwardAsync(order, ct);
     }
