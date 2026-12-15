@@ -12,6 +12,7 @@ public static class AccountsRegistration
     public static IServiceCollection AddAccounts(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddScoped<IWallet, WalletService>();
+        services.AddScoped<IAudit, PayLink.Modules.Accounts.Audit.AuditService>();
         services.AddScoped<AccountService>();
         services.AddScoped<WalletTopUpService>();
         services.AddScoped<IPasswordHasher<Account>, PasswordHasher<Account>>();

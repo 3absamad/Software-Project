@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using PayLink.Modules.Accounts.Audit;
 using PayLink.Contracts;
 using PayLink.Data;
 using PayLink.Modules.Accounts.Wallet;
@@ -43,11 +44,14 @@ internal sealed class VelocityHandler(PayLinkDbContext db, TimeProvider clock, H
         var limits = await db.Set<FraudLimits>().AsNoTracking().SingleAsync(x => x.Id == 1, ct);
         var now = clock.GetUtcNow();
         var since = now.AddSeconds(-limits.WindowSeconds);
+        var reset = (await db.Set<Account>().FindAsync(new object[] { order.AccountId }, ct))!.VelocityResetAt;
+        if (reset.HasValue && reset.Value > since) since = reset.Value;
         var count = await db.Set<FraudAttempt>().CountAsync(x => x.AccountId == order.AccountId && x.At > since && x.At <= now, ct);
         if (count >= limits.MaxAttempts)
         {
             var account = await db.Set<Account>().FindAsync(new object[] { order.AccountId }, ct);
             account!.BlockedUntil = now.AddMinutes(limits.BlockMinutes);
+            new AuditService(db).Record(new AuditItem("system", "fraud_block", order.Reference, $"velocity_limit: {order.AccountId}", now));
             return new Decision(false, "velocity_limit");
         }
         return await ForwardAsync(order, ct);

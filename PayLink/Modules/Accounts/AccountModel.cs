@@ -20,6 +20,7 @@ public sealed class Account
     public AccountRole Role { get; set; }
     public bool IsBlocked { get; set; }
     public DateTimeOffset? BlockedUntil { get; set; }
+    public DateTimeOffset? VelocityResetAt { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
 }
 

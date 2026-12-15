@@ -1,5 +1,6 @@
 
 using Microsoft.EntityFrameworkCore;
+using PayLink.Modules.Accounts.Audit;
 using PayLink.Contracts;
 using PayLink.Data;
 using PayLink.Modules.Accounts.Fraud;
@@ -33,14 +34,14 @@ public sealed class WalletService(
 
     public Task CaptureAsync(
         Order order, CancellationToken ct)
-        => SettleAsync(order, true, ct);
+        => SettleAsync(order, true, "biller_confirmed", ct);
 
     public Task ReleaseAsync(
         Order order, string reason, CancellationToken ct)
-        => SettleAsync(order, false, ct);
+        => SettleAsync(order, false, reason, ct);
 
     private async Task SettleAsync(
-        Order order, bool capture, CancellationToken ct)
+        Order order, bool capture, string reason, CancellationToken ct)
     {
         if (db.Database.CurrentTransaction is null)
             throw new InvalidOperationException(
@@ -156,6 +157,10 @@ public sealed class WalletService(
             AddEntry(order.AccountId, "available", price.Total);
         }
 
+        var audit = new AuditService(db);
+        audit.Record(new AuditItem("system", operation, order.Reference, reason, clock.GetUtcNow()), id);
+        if (capture && price.Commission > 0m)
+            audit.Record(new AuditItem("system", "commission", order.Reference, "agent_commission", clock.GetUtcNow()), id);
         await db.SaveChangesAsync(ct);
     }
 }

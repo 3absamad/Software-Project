@@ -1,5 +1,7 @@
 using Microsoft.EntityFrameworkCore;
+using PayLink.Modules.Accounts.Audit;
 using PayLink.Data;
+using PayLink.Contracts;
 
 namespace PayLink.Modules.Accounts.Wallet;
 
@@ -37,6 +39,7 @@ public sealed class WalletTopUpService(PayLinkDbContext db, TimeProvider clock)
             new LedgerEntry { Id = Guid.NewGuid(), TransactionId = id, AccountId = accountId, Bucket = "available", Amount = amount },
             new LedgerEntry { Id = Guid.NewGuid(), TransactionId = id, Bucket = source == TopUpSource.Card ? "card_clearing" : "agent_cash_clearing", Amount = -amount });
         db.Set<TopUpRecord>().Add(new TopUpRecord { Id = requestId, ActorId = actorId, AccountId = accountId, Amount = amount, Source = source, LedgerId = id, At = at });
+        new AuditService(db).Record(new AuditItem(actorId.ToString(), "top_up", requestId.ToString(), source.ToString(), at), id);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return id;
