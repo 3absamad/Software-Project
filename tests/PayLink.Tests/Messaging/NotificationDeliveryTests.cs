@@ -30,6 +30,28 @@ public sealed class NotificationDeliveryTests
         Assert.Equal(PaymentState.Completed, message.Payment.State);
     }
 
+    [Theory]
+    [InlineData(PaymentState.Unknown, 1, 0)]
+    [InlineData(PaymentState.Failed, 1, 1)]
+    [InlineData(PaymentState.Completed, 1, 1)]
+    [InlineData(PaymentState.Refunded, 0, 0)]
+    public async Task Duplicate_event_does_not_repeat_delivery(PaymentState state, int smsCount, int pushCount)
+    {
+        var sms = new TestTransport(NotificationChannel.Sms, false);
+        var push = new TestTransport(NotificationChannel.Push, false);
+        var handler = new PaymentNotificationHandler(new AccountIdNotificationRecipientResolver(),
+            new NotificationDeliveryService(new TestNotificationStore(), [sms, push], TimeProvider.System,
+                Options.Create(new NotificationRetryOptions())));
+        var order = new Order(Guid.NewGuid(), "P", Guid.NewGuid(), null, "AquaCo", "water", "meter", new Quote(50, 2.5m, 0));
+        var message = new PaymentEvent(Guid.NewGuid(), new PaymentView(order, state, DateTimeOffset.UtcNow, "Refused"));
+
+        await handler.ConsumeAsync(message, default);
+        await handler.ConsumeAsync(message, default);
+
+        Assert.Equal(smsCount, sms.Calls);
+        Assert.Equal(pushCount, push.Calls);
+    }
+
     private sealed class TestTransport(NotificationChannel channel, bool fail) : INotificationTransport
     {
         public int Calls { get; private set; }

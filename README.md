@@ -1,4 +1,4 @@
-# PayLink | Phase 2 starter
+# PayLink | Phase 2
 
 **[Start with the team guide](docs/team/START-HERE.md).** After the setup pull request is reviewed and merged, create your branch from the same commit on `main` as the rest of the team. Open the assignment below for your role. Write all project files, including comments, instructions and explanations, in English.
 
@@ -9,7 +9,7 @@
 | M3 | [Catalog, mock billers, adapters, v2 and demo client](docs/team/M3-Billers.md) | `feature/m3-billers` | M4 |
 | M4 | [Notifications, reconciliation, broker and CI/CD](docs/team/M4-DevOps.md) | `feature/m4-devops` | M1 |
 
-## Run the starter
+## Run locally
 
 Use Docker Engine with Compose v2 and a host that supports the SQL Server 2022 Linux image. Run from the repository root. On a fresh clone, `docker compose up` starts the stack in the foreground. For a background start and verification use these two commands. The second needs Bash, curl and Python 3.
 
@@ -22,12 +22,18 @@ Compose runs the existing initialization script in a one-off container. On first
 
 Open [Swagger](http://localhost:8080/swagger), [liveness](http://localhost:8080/health) and [SQL connectivity](http://localhost:8080/ready). The smoke check requires HTTP 200 and validates the JSON of all three routes. If port 8080 is busy, export PAYLINK_PORT=8090 in the shell before running Compose and the probe. Inspect `docker compose ps` and `docker compose logs --tail=60 api` locally. Stop with `docker compose down`. Keep the generated password with its persistent volume. Do not use real money or credentials.
 
-## What is actually here
+## Messaging and deployment
 
-- The [brief](docs/brief/), [requirements](docs/requirements.md), [design pack](docs/design/README.md) and [Phase 1 log](docs/prompt-log.md) include the December Phase 1 corrections. See the [review and remaining checks](docs/phase1-review.md). Three reconstructed DevOps descriptions are separate from the seven recorded prompts. The repository snapshot supplied for this starter contains no verifiable Git history or branch settings.
-- The original WeatherForecast endpoint remains available for compatibility and is excluded from business endpoint counts. The .NET 8 host uses SQL Server, EF configuration discovery and the [shared C# contracts](PayLink/Contracts/Ports.cs). M4 now has unit-tested simulated notifications, a transactional outbox, CSV reconciliation and a nightly file worker. See the [settlement format and drop-folder instructions](docs/reconciliation.md) and [event decision](docs/adr/002-events.md). The worker flags must wait for M1's shared migration before they are enabled; no application tables exist yet.
-- [CI](.github/workflows/ci.yml) defines build, formatting and analyzer checks, tests, TRX and coverage checks, Docker build and a temporary runner smoke check. Verify its first run on GitHub. It does not deploy to a team laptop or enforce the final domain threshold yet.
-- Payment endpoints, wallet and biller modules, broker migration, full API/database hard-case integration, final coverage, local deployment, demo and complete graded evidence remain Phase 2 work. Current M4 tests pass locally, but the TDD red/green/refactor commit trail and database integration are not recorded yet. See the [M4 evidence](docs/evidence/M4.md) and [release checklist](docs/team/EVIDENCE.md).
+Compose starts the API, SQL Server and RabbitMQ. Only the API is published to localhost. Before M1 migrations arrive, readiness checks SQL connectivity and returns migrated=false. Once the migration assembly is present, the API applies migrations before starting workers. Use one API replica. Confirm all seven M4 tables are included before enabling delivery.
+
+Set PAYLINK_MESSAGING=true in the shell and repeat the two startup commands after integration. Use PAYLINK_RABBIT=false to run the in-process dispatcher, or leave it true for the two durable queues. Set PAYLINK_SMS_OFFLINE=true to simulate an SMS outage. Push and SMS use simulated account IDs. M2 must stage PaymentEvent via IEventOutbox in the payment transaction. The inbox uses the authenticated NameIdentifier GUID. Protected routes return 503 when no authentication scheme is installed.
+
+- GET /api/v1/notifications returns the latest 100 deliveries for the current account.
+- POST /api/v1/admin/reconciliations accepts a multipart CSV from Admin.
+- GET /api/v1/support/reconciliations/alerts lists the latest 100 discrepancies for Support or Admin.
+- GET /api/v1/support/reconciliations/{id} reads a report. Settlement actions require M2.
+
+See [the CSV contract](docs/reconciliation.md), [deployment and rollback](docs/deployment.md), [M4 evidence](docs/evidence/M4.md) and [event delivery decision](docs/adr/002-events.md). The standalone stack lacks the three M3 biller services and a full payment flow.
 
 ## Developer checks
 

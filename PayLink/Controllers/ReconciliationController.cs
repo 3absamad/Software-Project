@@ -30,6 +30,10 @@ public sealed class ReconciliationController(IReconciliationService? reconciliat
 
         using var reader = new StreamReader(request.File.OpenReadStream(), Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
         var csv = await reader.ReadToEndAsync(cancellationToken);
+        if (string.IsNullOrWhiteSpace(csv) || string.IsNullOrWhiteSpace(request.BillerCode)
+            || request.BillerCode.Trim().Length > 80 || request.SettlementDate == default)
+            return BadRequest("Provide a biller, settlement date and non-empty CSV.");
+
         var report = await reconciliation.ReconcileAsync(
             new SettlementUpload(request.BillerCode, request.SettlementDate, request.IsComplete, csv), cancellationToken);
         return report.Status == ReconciliationStatus.Rejected ? UnprocessableEntity(report) : Ok(report);

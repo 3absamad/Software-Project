@@ -37,6 +37,7 @@ public sealed class OutboxMessageConfiguration : IEntityTypeConfiguration<Outbox
         builder.HasKey(item => item.Id);
         builder.HasIndex(item => item.EventId).IsUnique();
         builder.HasIndex(item => new { item.ProcessedAt, item.DeadLetteredAt, item.LockExpiresAt, item.CreatedAt });
+        builder.Property(item => item.LockToken).IsConcurrencyToken();
         builder.Property(item => item.Payload).HasMaxLength(12000).IsRequired();
         builder.Property(item => item.LastErrorCode).HasMaxLength(80);
         builder.Property(item => item.CreatedAt).HasColumnType("datetimeoffset");
@@ -135,38 +136,28 @@ public sealed class InProcessOutboxWorker(
             if (claimed == 0)
                 continue;
 
-            var outboxMessage = await dbContext.Set<OutboxMessage>().SingleAsync(item => item.Id == candidateId, cancellationToken);
-            var consumers = scope.ServiceProvider.GetServices<IPaymentEventConsumer>().ToArray();
-            if (consumers.Length == 0)
-            {
-                outboxMessage.LockExpiresAt = now.AddSeconds(5);
-                await dbContext.SaveChangesAsync(cancellationToken);
-                return true;
-            }
-
+            var outboxMessage = await dbContext.Set<OutboxMessage>()
+                .SingleOrDefaultAsync(item => item.Id == candidateId && item.LockToken == lease, cancellationToken);
+            if (outboxMessage is null)
+                continue;
+            var publisher = scope.ServiceProvider.GetService<RabbitPublisher>();
             try
             {
-                var paymentEvent = PaymentEventSerializer.Deserialize(outboxMessage.Payload);
                 outboxMessage.Attempts++;
                 await dbContext.SaveChangesAsync(cancellationToken);
-
-                foreach (var consumer in consumers)
+                var paymentEvent = PaymentEventSerializer.Deserialize(outboxMessage.Payload);
+                if (publisher is not null)
                 {
-                    var consumerName = consumer.GetType().FullName ?? consumer.GetType().Name;
-                    var receiptExists = await dbContext.Set<OutboxConsumerReceipt>()
-                        .AnyAsync(item => item.EventId == outboxMessage.EventId && item.Consumer == consumerName, cancellationToken);
-                    if (receiptExists)
-                        continue;
-
-                    await consumer.ConsumeAsync(paymentEvent, cancellationToken);
-                    dbContext.Set<OutboxConsumerReceipt>().Add(new OutboxConsumerReceipt
+                    publisher.Publish(outboxMessage);
+                }
+                else
+                {
+                    foreach (var consumer in scope.ServiceProvider.GetServices<IPaymentEventConsumer>())
                     {
-                        Id = Guid.NewGuid(),
-                        EventId = outboxMessage.EventId,
-                        Consumer = consumerName,
-                        CompletedAt = timeProvider.GetUtcNow()
-                    });
-                    await dbContext.SaveChangesAsync(cancellationToken);
+                        await using var isolated = scopeFactory.CreateAsyncScope();
+                        await EventDispatch.DeliverAsync(isolated.ServiceProvider, consumer.GetType(),
+                            paymentEvent, timeProvider, cancellationToken);
+                    }
                 }
 
                 outboxMessage.ProcessedAt = timeProvider.GetUtcNow();
@@ -183,7 +174,7 @@ public sealed class InProcessOutboxWorker(
             catch (Exception exception)
             {
                 outboxMessage.LastErrorCode = exception.GetType().Name;
-                outboxMessage.DeadLetteredAt = outboxMessage.Attempts >= MaximumAttempts ? timeProvider.GetUtcNow() : null;
+                outboxMessage.DeadLetteredAt = (publisher is null || exception is JsonException) && outboxMessage.Attempts >= MaximumAttempts ? timeProvider.GetUtcNow() : null;
                 outboxMessage.LockExpiresAt = outboxMessage.DeadLetteredAt is null
                     ? timeProvider.GetUtcNow().AddSeconds(5)
                     : null;

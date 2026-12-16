@@ -173,6 +173,11 @@ public sealed class EfNotificationStore(PayLinkDbContext dbContext) : INotificat
     {
         var delivery = await dbContext.Set<NotificationDelivery>().SingleAsync(item => item.Id == deliveryId, cancellationToken);
         delivery.Attempts = attemptNumber;
+        if (succeeded)
+        {
+            delivery.Status = NotificationDeliveryStatus.Delivered;
+            delivery.CompletedAt = attemptedAt;
+        }
         dbContext.Set<NotificationAttempt>().Add(new NotificationAttempt
         {
             Id = Guid.NewGuid(),
@@ -194,12 +199,14 @@ public sealed class EfNotificationStore(PayLinkDbContext dbContext) : INotificat
     }
 }
 
-public sealed class SimulatedNotificationTransport(NotificationChannel channel, ILogger<SimulatedNotificationTransport> logger) : INotificationTransport
+public sealed class SimulatedNotificationTransport(NotificationChannel channel, IConfiguration config, ILogger<SimulatedNotificationTransport> logger) : INotificationTransport
 {
     public NotificationChannel Channel => channel;
     public Task SendAsync(string recipient, string body, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        if (channel == NotificationChannel.Sms && config.GetValue<bool>("PayLink:Notifications:SmsOffline"))
+            throw new IOException("Simulated SMS outage.");
         logger.LogInformation("Simulated {Channel} notification delivery", channel);
         return Task.CompletedTask;
     }

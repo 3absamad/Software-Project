@@ -1,0 +1,3 @@
+reference,amount,status,biller,date
+PL-123,352.50,paid,ElectroCo,2026-12-15
+PL-124,91.00,failed,ElectroCo,2026-12-15
