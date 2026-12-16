@@ -151,14 +151,22 @@ public sealed class ReconciliationService(
         if (string.IsNullOrWhiteSpace(upload.Csv))
             throw new ArgumentException("The settlement CSV is empty.", nameof(upload));
 
-        var hashInput = $"{upload.BillerCode.Trim()}|{upload.SettlementDate:yyyy-MM-dd}|{upload.Csv}";
+        var hashInput = $"{upload.BillerCode.Trim()}|{upload.SettlementDate:yyyy-MM-dd}|{upload.IsComplete}|{upload.Csv}";
         var fileHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(hashInput)));
         var previous = await store.FindByHashAsync(upload.BillerCode.Trim(), upload.SettlementDate, fileHash, cancellationToken);
         if (previous is not null)
             return previous;
 
         var findings = new List<ReconciliationFinding>();
-        var rows = Parse(upload.Csv, findings);
+        var rows = Parse(upload, findings);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var row in rows)
+        {
+            if (!seen.Add(row.Reference))
+                findings.Add(new ReconciliationFinding(row.Number, row.Reference,
+                    ReconciliationFindingType.DuplicateReference, "Repeated reference. Review the entire file."));
+        }
+
         var status = findings.Count > 0 ? ReconciliationStatus.Rejected
             : upload.IsComplete ? ReconciliationStatus.Complete : ReconciliationStatus.Incomplete;
 
@@ -166,16 +174,8 @@ public sealed class ReconciliationService(
         {
             var localPayments = await payments.ListAsync(upload.BillerCode.Trim(), upload.SettlementDate, cancellationToken);
             var localByReference = localPayments.ToDictionary(item => item.Order.Reference, StringComparer.OrdinalIgnoreCase);
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var row in rows)
             {
-                if (!seen.Add(row.Reference))
-                {
-                    findings.Add(new ReconciliationFinding(row.Number, row.Reference,
-                        ReconciliationFindingType.DuplicateReference, "The settlement file repeats this payment reference."));
-                    continue;
-                }
-
                 if (!localByReference.TryGetValue(row.Reference, out var local))
                 {
                     findings.Add(new ReconciliationFinding(row.Number, row.Reference,
@@ -191,7 +191,7 @@ public sealed class ReconciliationService(
                         $"PayLink recorded {local.Order.Price.Total:0.00} EGP; the settlement file lists {row.Amount:0.00} EGP."));
                 }
 
-                if (local.State == PaymentState.Unknown && amountMatches)
+                if (local.State == PaymentState.Unknown && amountMatches && upload.IsComplete)
                 {
                     var resolved = await payments.ResolveAsync(local.Order.Reference,
                         new Outcome(row.Outcome, null, "Authoritative biller settlement result."),
@@ -251,10 +251,19 @@ public sealed class ReconciliationService(
     private static string SourceId(SettlementUpload upload, string reference, BillerOutcome outcome) =>
         $"settlement:{upload.BillerCode.Trim()}:{upload.SettlementDate:yyyy-MM-dd}:{reference}:{outcome}";
 
-    private static List<SettlementRow> Parse(string csv, List<ReconciliationFinding> findings)
+    private static bool MatchesBatch(SettlementUpload upload, Dictionary<string, int> indices, string[] fields)
+    {
+        var matchingProvider = !indices.TryGetValue("biller", out var provider)
+            || string.Equals(fields[provider], upload.BillerCode.Trim(), StringComparison.OrdinalIgnoreCase);
+        var matchingDate = !indices.TryGetValue("date", out var day)
+            || fields[day] == upload.SettlementDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        return matchingProvider && matchingDate;
+    }
+
+    private static List<SettlementRow> Parse(SettlementUpload upload, List<ReconciliationFinding> findings)
     {
         var rows = new List<SettlementRow>();
-        using var parser = new TextFieldParser(new StringReader(csv))
+        using var parser = new TextFieldParser(new StringReader(upload.Csv))
         {
             TextFieldType = FieldType.Delimited,
             HasFieldsEnclosedInQuotes = true,
@@ -322,15 +331,22 @@ public sealed class ReconciliationService(
                 continue;
             }
 
+            if (!MatchesBatch(upload, indices, fields))
+            {
+                findings.Add(new ReconciliationFinding(lineNumber, null, ReconciliationFindingType.MalformedRow,
+                    "Row biller or date does not match the batch."));
+                continue;
+            }
+
             var reference = fields[referenceIndex].Trim();
             var statusText = fields[statusIndex].Trim();
             if (string.IsNullOrWhiteSpace(reference)
                 || !decimal.TryParse(fields[amountIndex], NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint,
                     CultureInfo.InvariantCulture, out var amount)
-                || amount < 0)
+                || amount <= 0 || decimal.Round(amount, 2) != amount || reference.Length > 120)
             {
-                findings.Add(new ReconciliationFinding(lineNumber, reference, ReconciliationFindingType.MalformedRow,
-                    "The row needs a reference and a non-negative decimal amount."));
+                findings.Add(new ReconciliationFinding(lineNumber, null, ReconciliationFindingType.MalformedRow,
+                    "Expected a reference up to 120 characters and a positive amount in EGP with at most two decimal places."));
                 continue;
             }
 
@@ -410,4 +426,3 @@ public sealed class ReconciliationPaymentEventConsumer(PayLinkDbContext dbContex
         OccurredAt = message.Payment.At
     };
 }
-
