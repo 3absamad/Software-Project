@@ -251,6 +251,21 @@ public sealed class ReconciliationService(
     private static string SourceId(SettlementUpload upload, string reference, BillerOutcome outcome) =>
         $"settlement:{upload.BillerCode.Trim()}:{upload.SettlementDate:yyyy-MM-dd}:{reference}:{outcome}";
 
+    private static bool TryParseSettlementAmount(string field, out decimal amount)
+    {
+        var text = field.Trim();
+        var point = text.IndexOf('.');
+        // Check the original digits because decimal equality ignores trailing zeros.
+        if (point >= 0 && text.Length - point - 1 > 2)
+        {
+            amount = 0;
+            return false;
+        }
+
+        const NumberStyles styles = NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint;
+        return decimal.TryParse(text, styles, CultureInfo.InvariantCulture, out amount) && amount > 0;
+    }
+
     private static bool MatchesBatch(SettlementUpload upload, Dictionary<string, int> indices, string[] fields)
     {
         var matchingProvider = !indices.TryGetValue("biller", out var provider)
@@ -340,13 +355,8 @@ public sealed class ReconciliationService(
 
             var reference = fields[referenceIndex].Trim();
             var statusText = fields[statusIndex].Trim();
-            var amountText = fields[amountIndex].Trim();
-            var point = amountText.IndexOf('.');
-            if (string.IsNullOrWhiteSpace(reference)
-                || (point >= 0 && amountText.Length - point - 1 > 2)
-                || !decimal.TryParse(amountText, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint,
-                    CultureInfo.InvariantCulture, out var amount)
-                || amount <= 0 || reference.Length > 120)
+            if (string.IsNullOrWhiteSpace(reference) || reference.Length > 120
+                || !TryParseSettlementAmount(fields[amountIndex], out var amount))
             {
                 findings.Add(new ReconciliationFinding(lineNumber, null, ReconciliationFindingType.MalformedRow,
                     "Expected a reference up to 120 characters and a positive amount in EGP with at most two decimal places."));
