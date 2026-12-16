@@ -1,4 +1,5 @@
 using System.Reflection;
+using PayLink.Contracts;
 using PayLink.Modules.Billers.Catalog;
 using PayLink.Modules.Billers.Catalog.Admin;
 using PayLink.Modules.Billers.Integration;
@@ -11,6 +12,7 @@ public static class BillersRegistration
     {
         var adapterTypes = DiscoverResponseAdapters();
 
+        var clients = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var mapping in configuration.GetSection("Billers:Adapters").GetChildren())
         {
             if (string.IsNullOrWhiteSpace(mapping.Key) || string.IsNullOrWhiteSpace(mapping.Value)
@@ -18,8 +20,24 @@ public static class BillersRegistration
                 throw new InvalidOperationException($"Invalid biller adapter mapping at '{mapping.Path}'.");
 
             services.AddKeyedScoped(typeof(IPaymentResponseAdapter), mapping.Key, adapterType);
+            if (!typeof(IBillerTransport).IsAssignableFrom(adapterType))
+                continue;
+
+            services.AddKeyedScoped(typeof(IBillerTransport), mapping.Key, adapterType);
+            var name = adapterType.GetCustomAttribute<ResponseAdapterAttribute>()!.Name;
+            if (clients.Add(name))
+            {
+                services.AddHttpClient(name, client =>
+                {
+                    var url = configuration[$"Billers:{name}:BaseUrl"] ?? $"http://{name.ToLowerInvariant()}:8080/";
+                    client.BaseAddress = new Uri(url);
+                    client.Timeout = TimeSpan.FromSeconds(configuration.GetValue("Billers:TimeoutSeconds", 10));
+                }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+            }
         }
 
+        services.AddScoped<Func<string, IBillerTransport?>>(sp => code => sp.GetKeyedService<IBillerTransport>(code));
+        services.AddScoped<IBillers, BillerGateway>();
         services.AddScoped<IBillerCatalog, BillerCatalog>();
         services.AddScoped<ICatalogWriteStore, CatalogWriteStore>();
         return services;
