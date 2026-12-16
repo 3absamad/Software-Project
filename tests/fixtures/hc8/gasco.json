@@ -1,0 +1,6 @@
+{
+  "Billers": {
+    "Adapters": { "GasCo": "GasCo" },
+    "GasCo": { "BaseUrl": "https://gasco.invalid/" }
+  }
+}
