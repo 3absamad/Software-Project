@@ -340,10 +340,13 @@ public sealed class ReconciliationService(
 
             var reference = fields[referenceIndex].Trim();
             var statusText = fields[statusIndex].Trim();
+            var amountText = fields[amountIndex].Trim();
+            var point = amountText.IndexOf('.');
             if (string.IsNullOrWhiteSpace(reference)
-                || !decimal.TryParse(fields[amountIndex], NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint,
+                || (point >= 0 && amountText.Length - point - 1 > 2)
+                || !decimal.TryParse(amountText, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint,
                     CultureInfo.InvariantCulture, out var amount)
-                || amount <= 0 || decimal.Round(amount, 2) != amount || reference.Length > 120)
+                || amount <= 0 || reference.Length > 120)
             {
                 findings.Add(new ReconciliationFinding(lineNumber, null, ReconciliationFindingType.MalformedRow,
                     "Expected a reference up to 120 characters and a positive amount in EGP with at most two decimal places."));
