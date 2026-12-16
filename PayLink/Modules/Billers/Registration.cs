@@ -1,4 +1,5 @@
 using System.Reflection;
+using PayLink.Modules.Billers.Catalog;
 using PayLink.Modules.Billers.Integration;
 
 namespace PayLink.Modules;
@@ -18,6 +19,7 @@ public static class BillersRegistration
             services.AddKeyedScoped(typeof(IPaymentResponseAdapter), mapping.Key, adapterType);
         }
 
+        services.AddScoped<IBillerCatalog, BillerCatalog>();
         return services;
     }
 
