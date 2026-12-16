@@ -2,6 +2,7 @@ using PayLink.Contracts;
 
 namespace PayLink.Modules.Billers.Integration.AquaCo;
 
+[ResponseAdapter("AquaCo")]
 public sealed class AquaCoAdapter : IPaymentResponseAdapter
 {
     public Outcome MapPaymentResponse(string payload)
