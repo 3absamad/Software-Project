@@ -49,19 +49,42 @@ jobs:
           if not reports or not any(int(ET.parse(p).getroot().get("lines-valid", 0)) for p in reports):
               raise SystemExit("Missing or empty coverage data.")
           PY
+      - name: Enforce domain line coverage above 70 percent
+        run: python3 scripts/domain-coverage.py artifacts/tests
       - name: Keep coverage
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: starter-test-results
+          name: paylink-test-results
           path: artifacts/tests/
           if-no-files-found: warn
       - name: Build image and smoke test on a temporary runner
         run: |
           test ! -e .env
           docker compose config --quiet
-          docker compose up -d --build
+          docker compose up -d --build --wait --wait-timeout 240
           bash scripts/smoke.sh
+      - name: Verify committed and rolled back events with SQL and RabbitMQ
+        run: docker compose -f compose.yaml -f compose.ci.yaml run --rm --no-deps integration
       - name: Stop temporary stack
         if: always()
         run: docker compose down
+
+  deploy-local:
+    needs: build-and-test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.PAYLINK_DEPLOY_ENABLED == 'true'
+    runs-on: [self-hosted, linux, paylink-deploy]
+    environment: paylink-local
+    concurrency:
+      group: paylink-local
+      cancel-in-progress: false
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Deploy reviewed revision to team machine
+        env:
+          PAYLINK_MESSAGING: ${{ vars.PAYLINK_MESSAGING || 'false' }}
+          PAYLINK_ROLLBACK_SAFE: ${{ vars.PAYLINK_ROLLBACK_SAFE || 'false' }}
+        run: bash scripts/deploy.sh "$GITHUB_SHA"

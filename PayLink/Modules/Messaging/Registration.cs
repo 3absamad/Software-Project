@@ -25,12 +25,21 @@ public static class MessagingRegistration
         if (hasPayments && configuration.GetValue<bool>("PayLink:Reconciliation:NightlyEnabled"))
             services.AddHostedService<NightlySettlementFileWorker>();
         if (configuration.GetValue<bool>("PayLink:Outbox:Enabled"))
+        {
+            if (configuration.GetValue<bool>("PayLink:Rabbit:Enabled"))
+            {
+                services.AddSingleton<RabbitPublisher>();
+                services.AddHostedService<RabbitConsumer<PaymentNotificationHandler>>();
+                services.AddHostedService<RabbitConsumer<ReconciliationPaymentEventConsumer>>();
+            }
             services.AddHostedService<InProcessOutboxWorker>();
+        }
 
         foreach (var channel in Enum.GetValues<NotificationChannel>())
         {
             services.AddSingleton<INotificationTransport>(provider => new SimulatedNotificationTransport(
                 channel,
+                configuration,
                 provider.GetRequiredService<ILogger<SimulatedNotificationTransport>>()));
         }
         return services;

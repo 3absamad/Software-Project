@@ -98,6 +98,55 @@ public sealed class ReconciliationTests
         Assert.Equal(payment.Order.Price.Total, snapshot.Amount + snapshot.Fee);
     }
 
+    [Theory]
+    [InlineData("P,102.50,paid\nP,102.50,failed")]
+    [InlineData("P,102.50,paid\nX,bad,paid")]
+    [InlineData("P,102.505,paid")]
+    [InlineData("P,0,paid")]
+    [InlineData("P,102.50,other")]
+    [InlineData("P,102.50")]
+    [InlineData("P,102.50,paid,AquaCo,2026-12-15")]
+    [InlineData("P,102.50,paid,ElectroCo,2026-12-14")]
+    public async Task Invalid_file_never_resolves_unknown(string rows)
+    {
+        var payments = new TestPayments([CreatePayment(PaymentState.Unknown, "P", 102.50m)]);
+        var header = rows.Contains("2026") ? "reference,amount,status,biller,date" : "reference,amount,status";
+        var report = await CreateService(payments, new TestStore()).ReconcileAsync(
+            new SettlementUpload("ElectroCo", new DateOnly(2026, 12, 15), true, header + "\n" + rows), default);
+        Assert.Equal(0, payments.ResolveCalls);
+        Assert.Equal(ReconciliationStatus.Rejected, report.Status);
+    }
+
+    [Fact]
+    public async Task Complete_copy_after_partial_import_resolves_once()
+    {
+        var payments = new TestPayments([CreatePayment(PaymentState.Unknown, "P", 102.50m)]);
+        var service = CreateService(payments, new TestStore());
+        var upload = new SettlementUpload("ElectroCo", new DateOnly(2026, 12, 15), false, "reference,amount,status\nP,102.50,paid");
+        await service.ReconcileAsync(upload, default);
+        Assert.Equal(0, payments.ResolveCalls);
+        var report = await service.ReconcileAsync(upload with { IsComplete = true }, default);
+        await service.ReconcileAsync(upload with { IsComplete = true }, default);
+        Assert.Equal(1, payments.ResolveCalls);
+        Assert.Equal(report, await service.FindAsync(report.Id, default));
+        Assert.Contains(report.Findings, f => f.Type == ReconciliationFindingType.LateResultApplied);
+    }
+
+    [Fact]
+    public async Task Refunded_conflict_amount_mismatch_and_missing_rows_are_visible()
+    {
+        var payments = new TestPayments([CreatePayment(PaymentState.Refunded, "R", 100m),
+            CreatePayment(PaymentState.Completed, "C", 100m)]);
+        var report = await CreateService(payments, new TestStore()).ReconcileAsync(
+            new SettlementUpload("ElectroCo", new DateOnly(2026, 12, 15), true,
+                "reference,amount,status\nR,101,paid\nX,15,paid"), default);
+        Assert.Contains(report.Findings, f => f.Type == ReconciliationFindingType.StateConflict);
+        Assert.Contains(report.Findings, f => f.Type == ReconciliationFindingType.AmountMismatch);
+        Assert.Contains(report.Findings, f => f.Type == ReconciliationFindingType.UnknownPayment);
+        Assert.Contains(report.Findings, f => f.Type == ReconciliationFindingType.MissingFromSettlement);
+        Assert.Equal(0, payments.ResolveCalls);
+    }
+
     private static ReconciliationService CreateService(TestPayments payments, TestStore store) =>
         new(store, payments, TimeProvider.System);
 
@@ -157,5 +206,3 @@ public sealed class ReconciliationTests
         }
     }
 }
-
-

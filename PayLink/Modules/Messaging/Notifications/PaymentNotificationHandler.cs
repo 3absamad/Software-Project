@@ -18,15 +18,15 @@ public sealed class PaymentNotificationHandler(INotificationRecipientResolver re
     {
         var payment = message.Payment;
         if (payment.State is not (PaymentState.Completed or PaymentState.Failed or PaymentState.Unknown)) return;
-        var sms = await recipients.ResolveAsync(payment.Order.AccountId, NotificationChannel.Sms, cancellationToken);
-        if (sms is not null)
-            await delivery.DeliverAsync(new NotificationRequest(message.EventId, payment.Order.PaymentId, NotificationChannel.Sms, sms, Format(payment)), cancellationToken);
         if (payment.State is PaymentState.Completed or PaymentState.Failed)
         {
             var push = await recipients.ResolveAsync(payment.Order.AccountId, NotificationChannel.Push, cancellationToken);
             if (push is not null)
                 await delivery.DeliverAsync(new NotificationRequest(message.EventId, payment.Order.PaymentId, NotificationChannel.Push, push, Format(payment)), cancellationToken);
         }
+        var sms = await recipients.ResolveAsync(payment.Order.AccountId, NotificationChannel.Sms, cancellationToken);
+        if (sms is not null)
+            await delivery.DeliverAsync(new NotificationRequest(message.EventId, payment.Order.PaymentId, NotificationChannel.Sms, sms, Format(payment)), cancellationToken);
     }
 
     private static string Format(PaymentView payment) => payment.State switch

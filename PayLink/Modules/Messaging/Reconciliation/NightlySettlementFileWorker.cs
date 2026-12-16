@@ -69,8 +69,7 @@ public sealed class NightlySettlementFileWorker(
             var isComplete = File.Exists(path + ".complete");
             try
             {
-                using var reader = new StreamReader(path);
-                var csv = await reader.ReadToEndAsync(cancellationToken);
+                var csv = await File.ReadAllTextAsync(path, cancellationToken);
                 using var scope = scopeFactory.CreateScope();
                 var reconciliation = scope.ServiceProvider.GetRequiredService<IReconciliationService>();
                 var report = await reconciliation.ReconcileAsync(
@@ -97,4 +96,3 @@ public sealed class NightlySettlementFileWorker(
             File.Move(marker, destination + ".complete");
     }
 }
-
