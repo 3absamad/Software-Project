@@ -58,6 +58,25 @@ jobs:
           name: paylink-test-results
           path: artifacts/tests/
           if-no-files-found: warn
+      - name: Pre-pull RabbitMQ with isolated registry settings
+        shell: bash
+        run: |
+          set -euo pipefail
+          image=rabbitmq:4
+          config_dir=$(mktemp -d)
+          for registry in docker.io/library mirror.gcr.io/library public.ecr.aws/docker/library; do
+            source_image="$registry/$image"
+            if docker --config "$config_dir" pull "$source_image"; then
+              if [[ "$registry" != docker.io/library ]]; then
+                docker tag "$source_image" "$image"
+              fi
+              docker image inspect "$image" --format '{{.Id}}'
+              exit 0
+            fi
+            echo "::warning::Could not pull $source_image"
+          done
+          echo "::error::RabbitMQ was unavailable from all configured registries"
+          exit 1
       - name: Build image and smoke test on a temporary runner
         run: |
           test ! -e .env
