@@ -19,7 +19,15 @@ builder.Services.AddAuthorization();
 builder.Configuration["Billers:Adapters:AquaCo"] = "AquaCo";
 builder.Configuration["Billers:Adapters:TopUpNet"] = "TopUpNet";
 builder.Configuration["Billers:Adapters:ElectroCo"] = "ElectroCo";
+var signingKey = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+builder.Configuration["Billers:ElectroCo:SigningKey"] = signingKey;
+var scenario = Environment.GetEnvironmentVariable("M3_ELECTRO_CHECK");
 builder.Services.AddBillers(builder.Configuration);
+if (scenario is "1" or "2")
+{
+    builder.Configuration["Billers:ElectroCo:Version"] = scenario;
+    builder.Services.AddHttpClient("ElectroCo").AddHttpMessageHandler(() => new WireCheck(scenario));
+}
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddDbContext<PayLink.Data.PayLinkDbContext>();
 var test = new TestPayments();
@@ -28,7 +36,21 @@ builder.Services.AddSingleton<ICallbackInbox>(test);
 await using var app = builder.Build();
 app.MapControllers();
 await app.StartAsync();
-using var power = await Start("ElectroCo", new() { ["PaymentDelaySeconds"] = "0" });
+using var power = await Start("ElectroCo", new()
+{
+    ["PaymentDelaySeconds"] = "0",
+    ["SigningKey"] = signingKey,
+    ["OnlyV2"] = scenario == "2" ? "true" : "false"
+});
+builder.Configuration["Billers:ElectroCo:BaseUrl"] = power.Url;
+if (scenario is "1" or "2")
+{
+    using var isolated = app.Services.CreateScope();
+    var transport = isolated.ServiceProvider.GetRequiredKeyedService<IBillerTransport>("ElectroCo");
+    await ElectroContract.Run(transport, power.Url, signingKey, scenario);
+    await app.StopAsync();
+    return;
+}
 using var water = await Start("AquaCo", new() { ["AdjustedInvoice"] = "W-ADJUST" });
 using var mobile = await Start("TopUpNet", new()
 {
@@ -38,7 +60,6 @@ using var mobile = await Start("TopUpNet", new()
     ["DuplicateCallback"] = "true",
     ["FailCallback"] = "false"
 });
-builder.Configuration["Billers:ElectroCo:BaseUrl"] = power.Url;
 builder.Configuration["Billers:AquaCo:BaseUrl"] = water.Url;
 builder.Configuration["Billers:TopUpNet:BaseUrl"] = mobile.Url;
 using var scope = app.Services.CreateScope();
