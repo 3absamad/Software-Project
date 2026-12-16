@@ -3,6 +3,7 @@ using PayLink.Contracts;
 using PayLink.Modules.Billers.Catalog;
 using PayLink.Modules.Billers.Catalog.Admin;
 using PayLink.Modules.Billers.Integration;
+using PayLink.Modules.Billers.Integration.TopUpNet;
 
 namespace PayLink.Modules;
 
@@ -38,6 +39,7 @@ public static class BillersRegistration
 
         services.AddScoped<Func<string, IBillerTransport?>>(sp => code => sp.GetKeyedService<IBillerTransport>(code));
         services.AddScoped<IBillers, BillerGateway>();
+        services.AddScoped<ICallbackInbox, CallbackInbox>();
         services.AddScoped<IBillerCatalog, BillerCatalog>();
         services.AddScoped<ICatalogWriteStore, CatalogWriteStore>();
         return services;
