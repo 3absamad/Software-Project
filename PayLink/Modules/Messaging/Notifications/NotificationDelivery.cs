@@ -144,8 +144,14 @@ public sealed class EfNotificationStore(PayLinkDbContext dbContext) : INotificat
             return new NotificationCheckpoint(existing.Id, existing.Status, existing.Attempts, IsNew: false);
         var delivery = new NotificationDelivery
         {
-            Id = Guid.NewGuid(), EventId = request.EventId, PaymentId = request.PaymentId, Channel = request.Channel,
-            Recipient = request.Recipient, Body = request.Body, Status = NotificationDeliveryStatus.Pending, CreatedAt = createdAt
+            Id = Guid.NewGuid(),
+            EventId = request.EventId,
+            PaymentId = request.PaymentId,
+            Channel = request.Channel,
+            Recipient = request.Recipient,
+            Body = request.Body,
+            Status = NotificationDeliveryStatus.Pending,
+            CreatedAt = createdAt
         };
         dbContext.Set<NotificationDelivery>().Add(delivery);
         try
@@ -169,8 +175,12 @@ public sealed class EfNotificationStore(PayLinkDbContext dbContext) : INotificat
         delivery.Attempts = attemptNumber;
         dbContext.Set<NotificationAttempt>().Add(new NotificationAttempt
         {
-            Id = Guid.NewGuid(), DeliveryId = deliveryId, AttemptNumber = attemptNumber,
-            Succeeded = succeeded, ErrorCode = errorCode, AttemptedAt = attemptedAt
+            Id = Guid.NewGuid(),
+            DeliveryId = deliveryId,
+            AttemptNumber = attemptNumber,
+            Succeeded = succeeded,
+            ErrorCode = errorCode,
+            AttemptedAt = attemptedAt
         });
         await dbContext.SaveChangesAsync(cancellationToken);
     }
