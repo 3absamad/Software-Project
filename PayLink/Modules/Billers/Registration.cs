@@ -1,5 +1,6 @@
 using System.Reflection;
 using PayLink.Modules.Billers.Catalog;
+using PayLink.Modules.Billers.Catalog.Admin;
 using PayLink.Modules.Billers.Integration;
 
 namespace PayLink.Modules;
@@ -20,6 +21,7 @@ public static class BillersRegistration
         }
 
         services.AddScoped<IBillerCatalog, BillerCatalog>();
+        services.AddScoped<ICatalogWriteStore, CatalogWriteStore>();
         return services;
     }
 
