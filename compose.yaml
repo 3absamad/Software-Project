@@ -66,8 +66,27 @@ services:
       timeout: 8s
       retries: 18
     restart: unless-stopped
+  electroco-init:
+    image: mcr.microsoft.com/dotnet/aspnet:8.0
+    user: "0:0"
+    entrypoint: ["/bin/bash", "/init-env.sh", "--volume", "/run/electroco"]
+    volumes:
+      - ./scripts/init-env.sh:/init-env.sh:ro
+      - electroco_credential:/run/electroco
   electroco:
     build: ./mocks/electroco
+    group_add: ["20001"]
+    depends_on:
+      electroco-init:
+        condition: service_completed_successfully
+    volumes:
+      - electroco_credential:/run/electroco:ro
+    entrypoint: ["/bin/bash", "-ec"]
+    command:
+      - |
+        SigningKey="$$(cat /run/electroco/sa-password)"
+        export SigningKey
+        exec dotnet ElectroCo.Mock.dll
   aquaco:
     build: ./mocks/aquaco
   callback-init:
@@ -97,6 +116,8 @@ services:
       - |
         Billers__TopUpNet__CallbackSecret="$$(cat /run/callback/sa-password)"
         export Billers__TopUpNet__CallbackSecret
+        Billers__ElectroCo__SigningKey="$$(cat /run/electroco/sa-password)"
+        export Billers__ElectroCo__SigningKey
         exec dotnet PayLink.dll
     image: paylink-api:${PAYLINK_REVISION:-local}
     build:
@@ -107,8 +128,10 @@ services:
       - sql_credential:/run/paylink:ro
       - broker_credential:/run/broker:ro
       - callback_credential:/run/callback:ro
+      - electroco_credential:/run/electroco:ro
       - settlements:/app/settlements
     environment:
+      Billers__ElectroCo__Version: "2"
       Billers__Adapters__ElectroCo: ElectroCo
       Billers__Adapters__AquaCo: AquaCo
       Billers__Adapters__TopUpNet: TopUpNet
@@ -151,3 +174,4 @@ volumes:
   broker_credential:
   settlements:
   callback_credential:
+  electroco_credential:
