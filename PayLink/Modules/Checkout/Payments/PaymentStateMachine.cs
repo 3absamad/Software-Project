@@ -14,7 +14,19 @@ public sealed class PaymentStateMachine
     public bool IsTerminal(PaymentState state) =>
         state is PaymentState.Completed or PaymentState.Rejected or PaymentState.Refunded;
 
-    public bool CanTransition(PaymentState from, PaymentState to) => from != to;
+    public bool CanTransition(PaymentState from, PaymentState to) => (from, to) switch
+    {
+        (PaymentState.Initiated, PaymentState.FundsHeld) => true,
+        (PaymentState.Initiated, PaymentState.Rejected) => true,
+        (PaymentState.FundsHeld, PaymentState.SentToBiller) => true,
+        (PaymentState.SentToBiller, PaymentState.Completed) => true,
+        (PaymentState.SentToBiller, PaymentState.Failed) => true,
+        (PaymentState.SentToBiller, PaymentState.Unknown) => true,
+        (PaymentState.Unknown, PaymentState.Completed) => true,
+        (PaymentState.Unknown, PaymentState.Failed) => true,
+        (PaymentState.Failed, PaymentState.Refunded) => true,
+        _ => false
+    };
 
     public PaymentState Transition(PaymentState from, PaymentState to)
     {
