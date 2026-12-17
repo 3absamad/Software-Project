@@ -22,7 +22,7 @@ A customer funded a wallet with EGP 1,000 and paid a simulated electricity bill.
 |M3|Provider catalogue, HTTP adapters, mock services, CLI and demo.|
 |M4|Outbox, broker, notifications, reconciliation and delivery pipeline.|
 
-The remaining release evidence includes a timed throughput run, an outage comparison, local deployment records, team review and a playable demo. This report distinguishes observed outcomes from implementation and planned checks.
+The local trial on 6189274 averaged 16.567 completed payments per second and missed the sustained target of 100. Electricity and water payments succeeded while TopUpNet was offline. Deployment, review and video evidence remain separate release items.
 
 # Architecture and ownership
 
@@ -56,13 +56,13 @@ The main design constraint is preserving a correct balance while network calls, 
 
 Two payments against one wallet must serialize the balance decision. The wallet lock protects the check and posting in one transaction. Provider HTTP runs after commit. Different wallets can proceed independently, though contention on a busy account still limits throughput.
 
-Measure completed payments in every one-second bucket for 60 seconds. The target is at least 100 per second. Record CPU, memory, SQL configuration, failure counts and latency. A scheduled request rate cannot establish completion throughput.
+The local driver scheduled 120 attempts per second for 60 seconds after two seconds of warmup. With 1,488 wallets and 64 workers, 6,122 attempts waited over one second in the driver queue and were excluded before inquiry. Another 84 completions arrived outside the window. These counters cannot identify the bottleneck.
 
 ## Availability  /  keep uncertainty explicit
 
 A provider timeout leaves funds held and records Unknown. A bounded query can establish the eventual outcome without repeating the charge. An outbox decouples payment commits from SMS availability. Delayed consumers increase notification lag and require monitoring.
 
-A shared SQL outage can affect the entire API. Simulate one failed provider while recording successful transactions for the other two, then recover the provider and inspect pending holds and duplicate receipts.
+ElectroCo and AquaCo each completed one payment before TopUpNet stopped and one while it was offline. Four charges of EGP 352.50 took the wallet from EGP 2,000 to EGP 590, with zero held. The test covers a single provider outage. A shared SQL outage could still affect the entire API.
 
 ## Modifiability  /  isolate provider changes
 
@@ -193,13 +193,13 @@ Repeat with python scripts/check-hc4.py on the integrated checkout. The test fee
 
 # Non-functional verification
 
-The evidence below separates observed results, acceptance targets and measurements still needed at release.
+Local Compose run on 6189274, 18 December 2026. The throughput window counts unique ElectroCo completions received by the driver.
 
 |Requirement|Observation|Decision or next measurement|
 |---|---|---|
 |01 / Correctness|Concurrent payment ended at EGP 100 with zero held. Replaying a normal payment left EGP 647.50.|No double debit in these runs. Check duplicate callback settlement separately.|
-|02 / Throughput|Target of 100 successful payments per second for 60 seconds.|Run benchmarks/payments.py on isolated mocks. Keep all 60 buckets, failures and machine details.|
-|03 / Resilience|Provider behavior is isolated behind adapters.|Record successes for two healthy providers before and during a third-provider outage.|
+|02 / Throughput|994 of 7,200 scheduled attempts completed in 60 seconds. Mean 16.567/s, minimum 0/s.|Missed the 100/s target. 6,122 driver delays and 84 late completions explain the exclusions.|
+|03 / Resilience|ElectroCo and AquaCo completed 2/2 before and 2/2 during a TopUpNet outage.|Passed this local scenario. Closing balance EGP 590, zero held.|
 |04 / Change scope|GasCo overlay passed 92 cases. ElectroCo production change affected one adapter.|Keep preparation and deployment changes separate from the measured adapter diff.|
 |05 / Auditability|Three of three ledger groups had a financial audit. No unbalanced groups or negative steps found.|Sample contained zero admin actions. Separate M1 fixture covered four of four. Validate remaining modules.|
 |06 / Testability|Earlier domain coverage exceeded 70%. CI on main passed.|Archive coverage numerator, denominator and percentage for the reviewed revision.|
