@@ -20,3 +20,11 @@ dotnet ef database update --project PayLink --startup-project PayLink --connecti
 ```
 
 See [integrated verification](../evidence/M1.md) for local migration checks, HC4 and CI run 47. Tests use disposable databases; EnsureCreated-based tests do not replace migration verification.
+
+For the [M1 audit checks](../evidence/M1.md#audit-controls-and-ci-on-17-december-2026), set PAYLINK_TEST_SQL to a disposable SQL Server where the test principal can create and drop test databases. Run from the repository root.
+
+```sh
+dotnet test tests/PayLink.Tests/PayLink.Tests.csproj -c Release --filter "FullyQualifiedName~PayLink.Tests.Accounts"
+```
+
+Confirm that Migrated_log_allows_inserts_and_refuses_edits_and_deletes runs. It applies migrations to a new database and checks EF, direct SQL and writer permissions.
