@@ -19,4 +19,4 @@ dotnet ef database update --project PayLink --startup-project PayLink --connecti
 dotnet ef database update --project PayLink --startup-project PayLink --connection "%PAYLINK_MIGRATION_SQL%"
 ```
 
-Local success reported; integrated migration and CI pending. Tests use disposable databases; EnsureCreated-based tests do not replace migration verification.
+See [integrated verification](../evidence/M1.md) for local migration checks, HC4 and CI run 47. Tests use disposable databases; EnsureCreated-based tests do not replace migration verification.
