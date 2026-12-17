@@ -9,5 +9,6 @@ FROM mcr.microsoft.com/dotnet/aspnet:8.0
 WORKDIR /app
 COPY --from=build /app/publish .
 EXPOSE 8080
+RUN mkdir -p /app/settlements && chown app:app /app/settlements
 USER app
 ENTRYPOINT ["dotnet", "PayLink.dll"]

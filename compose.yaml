@@ -37,23 +37,117 @@ services:
       timeout: 5s
       retries: 36
       start_period: 15s
+  rabbit-init:
+    image: mcr.microsoft.com/dotnet/aspnet:8.0
+    user: "0:0"
+    entrypoint: ["/bin/bash", "/init-env.sh", "--volume", "/run/broker"]
+    volumes:
+      - ./scripts/init-env.sh:/init-env.sh:ro
+      - broker_credential:/run/broker
+  rabbit:
+    image: rabbitmq:4
+    hostname: paylink-rabbit
+    depends_on:
+      rabbit-init:
+        condition: service_completed_successfully
+    volumes:
+      - broker_data:/var/lib/rabbitmq
+      - broker_credential:/run/broker:ro
+    environment:
+      RABBITMQ_DEFAULT_USER: paylink
+    entrypoint: ["/bin/bash", "-ec"]
+    command:
+      - |
+        export RABBITMQ_DEFAULT_PASS="$$(cat /run/broker/sa-password)"
+        exec docker-entrypoint.sh rabbitmq-server
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 8s
+      retries: 18
+    restart: unless-stopped
+  electroco:
+    build: ./mocks/electroco
+  aquaco:
+    build: ./mocks/aquaco
+  callback-init:
+    image: mcr.microsoft.com/dotnet/aspnet:8.0
+    user: "0:0"
+    entrypoint: ["/bin/bash", "/init-env.sh", "--volume", "/run/callback"]
+    volumes:
+      - ./scripts/init-env.sh:/init-env.sh:ro
+      - callback_credential:/run/callback
+  topupnet:
+    build: ./mocks/topupnet
+    group_add: ["20001"]
+    depends_on:
+      callback-init:
+        condition: service_completed_successfully
+    volumes:
+      - callback_credential:/run/callback:ro
+    entrypoint: ["/bin/bash", "-ec"]
+    command:
+      - |
+        CallbackSecret="$$(cat /run/callback/sa-password)"
+        export CallbackSecret
+        exec dotnet TopUpNet.Mock.dll
   api:
+    entrypoint: ["/bin/bash", "-ec"]
+    command:
+      - |
+        Billers__TopUpNet__CallbackSecret="$$(cat /run/callback/sa-password)"
+        export Billers__TopUpNet__CallbackSecret
+        exec dotnet PayLink.dll
+    image: paylink-api:${PAYLINK_REVISION:-local}
     build:
       context: .
       dockerfile: Dockerfile
     group_add: ["20001"]
     volumes:
       - sql_credential:/run/paylink:ro
+      - broker_credential:/run/broker:ro
+      - callback_credential:/run/callback:ro
+      - settlements:/app/settlements
     environment:
+      Billers__Adapters__ElectroCo: ElectroCo
+      Billers__Adapters__AquaCo: AquaCo
+      Billers__Adapters__TopUpNet: TopUpNet
+      PayLink__ApplyMigrations: "true"
+      PayLink__Rabbit__Enabled: "${PAYLINK_RABBIT:-true}"
+      PayLink__Rabbit__PasswordFile: /run/broker/sa-password
+      PayLink__Outbox__Enabled: "${PAYLINK_MESSAGING:-false}"
+      PayLink__Reconciliation__NightlyEnabled: "${PAYLINK_MESSAGING:-false}"
+      PayLink__Reconciliation__DropFolder: /app/settlements
+      PayLink__Notifications__SmsOffline: "${PAYLINK_SMS_OFFLINE:-false}"
       ASPNETCORE_URLS: "http://+:8080"
       ASPNETCORE_ENVIRONMENT: Development
       ConnectionStrings__DefaultConnection: "Server=sql;Database=PayLinkDB;User Id=sa;TrustServerCertificate=True;"
       PayLink__SqlPasswordFile: /run/paylink/sa-password
     depends_on:
+      callback-init:
+        condition: service_completed_successfully
+      electroco:
+        condition: service_started
+      aquaco:
+        condition: service_started
+      topupnet:
+        condition: service_started
       sql:
         condition: service_healthy
+      rabbit-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "/bin/bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/8080; printf 'GET /ready HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3; head -1 <&3 | grep -q ' 200 '"]
+      interval: 10s
+      timeout: 6s
+      retries: 12
     ports:
       - "127.0.0.1:${PAYLINK_PORT:-8080}:8080"
 volumes:
   paylink_db:
   sql_credential:
+
+  broker_data:
+  broker_credential:
+  settlements:
+  callback_credential:

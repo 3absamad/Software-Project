@@ -34,8 +34,34 @@ jobs:
         run: |
           dotnet format analyzers "$API" --verify-no-changes --severity warn --no-restore
           dotnet format analyzers "$TESTS" --verify-no-changes --severity warn --no-restore
+      - name: Check EF migration coverage
+        run: |
+          dotnet tool restore
+          dotnet ef migrations has-pending-model-changes --project PayLink --startup-project PayLink --configuration Release --no-build
+      - name: Prepare temporary SQL Server for wallet tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          password="Pl9!$(openssl rand -hex 24)"
+          echo "::add-mask::$password"
+          export MSSQL_SA_PASSWORD="$password"
+          docker run -d --name wallet-test-sql -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD -p 127.0.0.1::1433 mcr.microsoft.com/mssql/server:2022-latest
+          port=$(docker port wallet-test-sql 1433/tcp | cut -d: -f2)
+          for attempt in {1..60}; do
+            if docker exec wallet-test-sql bash -ec 'SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -Q "SELECT 1" -b -o /dev/null'; then
+              echo "PAYLINK_TEST_SQL=Server=127.0.0.1,$port;Database=master;User Id=sa;Password=$password;TrustServerCertificate=True;" >> "$GITHUB_ENV"
+              exit 0
+            fi
+            sleep 3
+          done
+          exit 1
       - name: Run tests with coverage
         run: dotnet test "$TESTS" -c Release --no-build --collect:"XPlat Code Coverage" --logger "trx;LogFileName=checks.trx" --results-directory artifacts/tests
+      - name: Release temporary SQL Server
+        if: always()
+        run: |
+          docker rm -f wallet-test-sql || true
+          echo "PAYLINK_TEST_SQL=" >> "$GITHUB_ENV"
       - name: Require executed tests and coverage output
         run: |
           python3 - <<'PY'
@@ -49,19 +75,61 @@ jobs:
           if not reports or not any(int(ET.parse(p).getroot().get("lines-valid", 0)) for p in reports):
               raise SystemExit("Missing or empty coverage data.")
           PY
+      - name: Enforce domain line coverage above 70 percent
+        run: python3 scripts/domain-coverage.py artifacts/tests
       - name: Keep coverage
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: starter-test-results
+          name: paylink-test-results
           path: artifacts/tests/
           if-no-files-found: warn
+      - name: Pre-pull RabbitMQ with isolated registry settings
+        shell: bash
+        run: |
+          set -euo pipefail
+          image=rabbitmq:4
+          config_dir=$(mktemp -d)
+          for registry in docker.io/library mirror.gcr.io/library public.ecr.aws/docker/library; do
+            source_image="$registry/$image"
+            if docker --config "$config_dir" pull "$source_image"; then
+              if [[ "$registry" != docker.io/library ]]; then
+                docker tag "$source_image" "$image"
+              fi
+              docker image inspect "$image" --format '{{.Id}}'
+              exit 0
+            fi
+            echo "::warning::Could not pull $source_image"
+          done
+          echo "::error::RabbitMQ was unavailable from all configured registries"
+          exit 1
       - name: Build image and smoke test on a temporary runner
         run: |
           test ! -e .env
           docker compose config --quiet
-          docker compose up -d --build
+          docker compose up -d --build --wait --wait-timeout 240
           bash scripts/smoke.sh
+      - name: Verify committed and rolled back events with SQL and RabbitMQ
+        run: docker compose -f compose.yaml -f compose.ci.yaml run --rm --no-deps integration
       - name: Stop temporary stack
         if: always()
         run: docker compose down
+
+  deploy-local:
+    needs: build-and-test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.PAYLINK_DEPLOY_ENABLED == 'true'
+    runs-on: [self-hosted, linux, paylink-deploy]
+    environment: paylink-local
+    concurrency:
+      group: paylink-local
+      cancel-in-progress: false
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Deploy reviewed revision to team machine
+        env:
+          PAYLINK_MESSAGING: ${{ vars.PAYLINK_MESSAGING || 'false' }}
+          PAYLINK_ROLLBACK_SAFE: ${{ vars.PAYLINK_ROLLBACK_SAFE || 'false' }}
+        run: bash scripts/deploy.sh "$GITHUB_SHA"

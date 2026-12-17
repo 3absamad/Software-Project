@@ -1,0 +1,15 @@
+services:
+  integration:
+    image: mcr.microsoft.com/dotnet/sdk:8.0
+    working_dir: /src
+    environment:
+      PAYLINK_ISOLATED_CI: "1"
+    volumes:
+      - .:/source:ro
+      - sql_credential:/run/paylink:ro
+      - broker_credential:/run/broker:ro
+    entrypoint: ["/bin/bash", "-ec"]
+    command:
+      - |
+        cp -R /source/PayLink /source/tests /src/
+        dotnet test tests/PayLink.Tests/PayLink.Tests.csproj -c Release --filter Category=IsolatedCompose
