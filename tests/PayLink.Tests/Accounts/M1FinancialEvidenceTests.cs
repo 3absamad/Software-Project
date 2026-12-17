@@ -115,6 +115,7 @@ public sealed class M1FinancialEvidenceTests
             Assert.Equal(0m, entries.Where(x => x.TransactionId == transaction.Id).Sum(x => x.Amount));
             var audit = Assert.Single(audits, x => x.LedgerId == transaction.Id && x.Action == transaction.Operation);
             Assert.False(string.IsNullOrWhiteSpace(audit.Actor));
+            Assert.Equal(audit.Actor == "system" ? "System" : audit.Actor == agent.ToString() ? "Agent" : "Customer", audit.Role);
             Assert.False(string.IsNullOrWhiteSpace(audit.Reference));
             Assert.False(string.IsNullOrWhiteSpace(audit.Reason));
             Assert.Equal(TimeSpan.Zero, audit.At.Offset);

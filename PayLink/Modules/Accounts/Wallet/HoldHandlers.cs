@@ -82,7 +82,7 @@ internal sealed class LedgerHoldHandler(PayLinkDbContext db, TimeProvider clock)
         db.Set<LedgerEntry>().AddRange(
             new LedgerEntry { Id = Guid.NewGuid(), TransactionId = id, AccountId = order.AccountId, Bucket = "available", Amount = -order.Price.Total },
             new LedgerEntry { Id = Guid.NewGuid(), TransactionId = id, AccountId = order.AccountId, Bucket = "held", Amount = order.Price.Total });
-        new AuditService(db).Record(new AuditItem((order.AgentId ?? order.AccountId).ToString(), "hold", order.Reference, "funds_reserved", clock.GetUtcNow()), id);
+        new AuditService(db).Record(new AuditItem((order.AgentId ?? order.AccountId).ToString(), "hold", order.Reference, "funds_reserved", clock.GetUtcNow()), id, order.AgentId.HasValue ? "Agent" : "Customer");
         await db.SaveChangesAsync(ct);
         return new Decision(true, null);
     }

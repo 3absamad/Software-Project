@@ -38,6 +38,7 @@ public sealed class WalletTopUpTests
             Assert.Equal(0m, await db.Set<LedgerEntry>().Where(x => x.TransactionId == id).SumAsync(x => x.Amount));
             Assert.Equal(1, await db.Set<TopUpRecord>().CountAsync());
             var audit = await db.Set<PayLink.Modules.Accounts.Audit.AuditLog>().SingleAsync();
+            Assert.Equal(cash ? "Agent" : "Customer", audit.Role);
             Assert.Equal(id, audit.LedgerId);
             Assert.Equal(actor.ToString(), audit.Actor);
         }

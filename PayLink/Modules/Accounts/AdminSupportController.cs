@@ -30,7 +30,7 @@ public sealed class AdminAccountsController(PayLinkDbContext db, TimeProvider cl
         if (profile is null) return NotFound();
         var previous = profile.IsVerified;
         profile.IsVerified = request.IsVerified.Value;
-        new AuditService(db).Record(new AuditItem(User.FindFirstValue(ClaimTypes.NameIdentifier)!, "verification", id.ToString(), $"{previous} -> {profile.IsVerified}", clock.GetUtcNow()));
+        new AuditService(db).Record(new AuditItem(User.FindFirstValue(ClaimTypes.NameIdentifier)!, "verification", id.ToString(), $"{previous} -> {profile.IsVerified}", clock.GetUtcNow()), null, "Admin");
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return NoContent();
@@ -54,7 +54,7 @@ public sealed class AdminAccountsController(PayLinkDbContext db, TimeProvider cl
         limits.MaxAttempts = request.MaxAttempts;
         limits.WindowSeconds = request.WindowSeconds;
         limits.BlockMinutes = request.BlockMinutes;
-        new AuditService(db).Record(new AuditItem(User.FindFirstValue(ClaimTypes.NameIdentifier)!, "limits_update", "1", $"{previous} -> {request}", clock.GetUtcNow()));
+        new AuditService(db).Record(new AuditItem(User.FindFirstValue(ClaimTypes.NameIdentifier)!, "limits_update", "1", $"{previous} -> {request}", clock.GetUtcNow()), null, "Admin");
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return NoContent();
@@ -80,10 +80,11 @@ public sealed class SupportAccountsController(PayLinkDbContext db, TimeProvider 
         var account = await db.Set<Account>().FromSqlInterpolated($"SELECT * FROM [accounts] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {id}").SingleOrDefaultAsync(ct);
         if (account is null) return NotFound();
         if (account.Role is AccountRole.Admin or AccountRole.Support) return BadRequest();
+        var previous = account.IsBlocked;
         account.IsBlocked = blocked;
         account.BlockedUntil = null;
         if (!blocked) account.VelocityResetAt = clock.GetUtcNow();
-        new AuditService(db).Record(new AuditItem(User.FindFirstValue(ClaimTypes.NameIdentifier)!, blocked ? "block" : "unblock", id.ToString(), "support_action", clock.GetUtcNow()));
+        new AuditService(db).Record(new AuditItem(User.FindFirstValue(ClaimTypes.NameIdentifier)!, blocked ? "block" : "unblock", id.ToString(), $"support_action: {previous} -> {blocked}", clock.GetUtcNow()), null, "Support");
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return NoContent();

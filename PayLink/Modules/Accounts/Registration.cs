@@ -11,6 +11,7 @@ public static class AccountsRegistration
 {
     public static IServiceCollection AddAccounts(this IServiceCollection services, IConfiguration configuration)
     {
+        services.AddHttpContextAccessor();
         services.AddScoped<IWallet, WalletService>();
         services.AddScoped<IAudit, PayLink.Modules.Accounts.Audit.AuditService>();
         services.AddScoped<AccountService>();
