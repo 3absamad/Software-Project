@@ -66,18 +66,101 @@ services:
       timeout: 8s
       retries: 18
     restart: unless-stopped
+  electroco-init:
+    image: mcr.microsoft.com/dotnet/aspnet:8.0
+    user: "0:0"
+    entrypoint: ["/bin/bash", "/init-env.sh", "--volume", "/run/electroco"]
+    volumes:
+      - ./scripts/init-env.sh:/init-env.sh:ro
+      - electroco_credential:/run/electroco
+  electroco:
+    build: ./mocks/electroco
+    group_add: ["20001"]
+    depends_on:
+      electroco-init:
+        condition: service_completed_successfully
+    volumes:
+      - electroco_credential:/run/electroco:ro
+    entrypoint: ["/bin/bash", "-ec"]
+    command:
+      - |
+        SigningKey="$$(cat /run/electroco/sa-password)"
+        export SigningKey
+        exec dotnet ElectroCo.Mock.dll
+  aquaco:
+    build: ./mocks/aquaco
+  callback-init:
+    image: mcr.microsoft.com/dotnet/aspnet:8.0
+    user: "0:0"
+    entrypoint: ["/bin/bash", "/init-env.sh", "--volume", "/run/callback"]
+    volumes:
+      - ./scripts/init-env.sh:/init-env.sh:ro
+      - callback_credential:/run/callback
+  topupnet:
+    build: ./mocks/topupnet
+    group_add: ["20001"]
+    depends_on:
+      callback-init:
+        condition: service_completed_successfully
+    volumes:
+      - callback_credential:/run/callback:ro
+    entrypoint: ["/bin/bash", "-ec"]
+    command:
+      - |
+        CallbackSecret="$$(cat /run/callback/sa-password)"
+        export CallbackSecret
+        exec dotnet TopUpNet.Mock.dll
+  runtime-init:
+    image: mcr.microsoft.com/dotnet/aspnet:8.0
+    user: "0:0"
+    entrypoint: ["/bin/bash", "/init-env.sh", "--volume", "/run/runtime"]
+    volumes:
+      - ./scripts/init-env.sh:/init-env.sh:ro
+      - runtime_credential:/run/runtime
+  migrate:
+    image: paylink-api:${PAYLINK_REVISION:-local}
+    pull_policy: never
+    group_add: ["20001"]
+    environment:
+      PayLink__ProvisionOnly: "true"
+      ConnectionStrings__DefaultConnection: "Server=sql;Database=PayLinkDB;User Id=sa;TrustServerCertificate=True;"
+      PayLink__SqlPasswordFile: /run/paylink/sa-password
+      PayLink__RuntimePasswordFile: /run/runtime/sa-password
+    volumes:
+      - sql_credential:/run/paylink:ro
+      - runtime_credential:/run/runtime:ro
+    depends_on:
+      sql:
+        condition: service_healthy
+      runtime-init:
+        condition: service_completed_successfully
   api:
+    entrypoint: ["/bin/bash", "-ec"]
+    command:
+      - |
+        Billers__TopUpNet__CallbackSecret="$$(cat /run/callback/sa-password)"
+        export Billers__TopUpNet__CallbackSecret
+        Billers__ElectroCo__SigningKey="$$(cat /run/electroco/sa-password)"
+        export Billers__ElectroCo__SigningKey
+        exec dotnet PayLink.dll
     image: paylink-api:${PAYLINK_REVISION:-local}
     build:
       context: .
       dockerfile: Dockerfile
     group_add: ["20001"]
     volumes:
-      - sql_credential:/run/paylink:ro
+      - runtime_credential:/run/runtime:ro
       - broker_credential:/run/broker:ro
+      - callback_credential:/run/callback:ro
+      - electroco_credential:/run/electroco:ro
       - settlements:/app/settlements
     environment:
-      PayLink__ApplyMigrations: "true"
+      Billers__ElectroCo__Version: "2"
+      Billers__Adapters__ElectroCo: ElectroCo
+      Billers__Adapters__AquaCo: AquaCo
+      Billers__Adapters__TopUpNet: TopUpNet
+      PayLink__ApplyMigrations: "false"
+      PayLink__VerifyRuntime: "true"
       PayLink__Rabbit__Enabled: "${PAYLINK_RABBIT:-true}"
       PayLink__Rabbit__PasswordFile: /run/broker/sa-password
       PayLink__Outbox__Enabled: "${PAYLINK_MESSAGING:-false}"
@@ -86,9 +169,19 @@ services:
       PayLink__Notifications__SmsOffline: "${PAYLINK_SMS_OFFLINE:-false}"
       ASPNETCORE_URLS: "http://+:8080"
       ASPNETCORE_ENVIRONMENT: Development
-      ConnectionStrings__DefaultConnection: "Server=sql;Database=PayLinkDB;User Id=sa;TrustServerCertificate=True;"
-      PayLink__SqlPasswordFile: /run/paylink/sa-password
+      ConnectionStrings__DefaultConnection: "Server=sql;Database=PayLinkDB;User Id=paylink_runtime;TrustServerCertificate=True;"
+      PayLink__SqlPasswordFile: /run/runtime/sa-password
     depends_on:
+      migrate:
+        condition: service_completed_successfully
+      callback-init:
+        condition: service_completed_successfully
+      electroco:
+        condition: service_started
+      aquaco:
+        condition: service_started
+      topupnet:
+        condition: service_started
       sql:
         condition: service_healthy
       rabbit-init:
@@ -103,7 +196,10 @@ services:
 volumes:
   paylink_db:
   sql_credential:
+  runtime_credential:
 
   broker_data:
   broker_credential:
   settlements:
+  callback_credential:
+  electroco_credential:

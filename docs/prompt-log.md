@@ -30,3 +30,7 @@ Phase 2 work belongs in the individual evidence files before consolidation. Keep
 ## Phase 2 M4 supplement
 
 The [M4 evidence log](evidence/M4.md) records the requests, failures and fixes separately from the Phase 1 entries. The team report owner can consolidate these after review.
+
+## Phase 2 integration review
+
+2026-12-17, M1, ChatGPT (Codex). Request (translated): bring the team's main branch into the wallet branch. Compared b4aa7d1 with 232a682. Proposed module registrations, MVC antiforgery support, internal biller mocks and temporary test SQL. Review pending with M2 and M4. Migration execution and test results require independent verification.
