@@ -7,7 +7,7 @@ Use Python 3.10+ from the repository root. No packages are required. Use synthet
 With the integrated API available, use a new synthetic phone and a fresh meter.
 
 ```bash
-cli=(python3 -B client/paylink.py --base http://127.0.0.1:5243 --phone 01080000001)
+cli=(python3 -B client/paylink.py --base http://127.0.0.1:8080 --phone 01080000001)
 "${cli[@]}" register "Demo Customer"
 "${cli[@]}" topup 1000.00
 "${cli[@]}" wallet
@@ -22,11 +22,11 @@ The pay command obtains a fresh quote. Check the principal, fee and total before
 
 For a mobile inquiry use `"${cli[@]}" inquire TopUpNet 01000000000 --amount 35.00`. The [recording plan](../docs/demo/M3.md) uses the separate demo command with fresh mock state.
 
-## Integration assumptions
+## Integrated session contract
 
-The current branch has registration stubs for Accounts and Checkout. This tool follows the [team HTTP agreement](../docs/team/M3-Billers.md). Confirm the following with M1 and M2 after merge.
+The CLI and benchmark share the session handling described in the [M1 API handoff](../docs/m1/api.md). The CLI retrieves an anonymous request token and cookie from GET `/api/v1/sessions/csrf` before registration or login. It retains the `PayLink.Session` cookie and requests a new identity-bound token after login. Subsequent requests carry both cookies and the `X-CSRF-TOKEN` header. A payment POST is never automatically retried.
 
-- M1 accepts `fullName`, `phone`, `password` at registration and returns `accessToken`, `token` or a session cookie at login. The client forwards an optional `csrfToken` as `X-CSRF-TOKEN`. The wallet exposes available and held amounts. The simulated card deposit uses `amount` and `source`.
+- M1 uses `phone` and `password`. The display name is included for compatibility but is not part of the current credentials record. Card deposits use `amount` and `source`.
 - M2 returns a UUID `inquiryId`, `amount`, `fee`, `total` and a payment with `reference`, `state` and an optional `reason`. The demo expects final states `Completed` and `Refunded` with a refusal reason for the latter.
 - Adjust the base origin to the published API port. The default is the project's HTTP launch profile. Use an isolated mock environment without other activity on the demo account.
 
