@@ -1,5 +1,6 @@
 """Exercise the real command lines over loopback with disposable test doubles."""
 from decimal import Decimal
+from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -21,9 +22,11 @@ class Fixture(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-    def reply(self, data, status=200):
+    def reply(self, data, status=200, cookie=None):
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
+        if cookie:
+            self.send_header("Set-Cookie", cookie + "; Path=/; HttpOnly; SameSite=Strict")
         self.end_headers()
         self.wfile.write(json.dumps(data, default=str).encode())
 
@@ -35,16 +38,35 @@ class Fixture(BaseHTTPRequestHandler):
         path = self.path.removeprefix("/api/v1/")
         s = self.server
         with s.lock:
+            cookies = SimpleCookie(self.headers.get("Cookie", ""))
+            session = cookies.get("PayLink.Session")
+            user = session.value if session else None
+            if s.cookie_mode:
+                # The request token is bound to the identity at the time of issuance.
+                expected = "signed-" + user if user else "anonymous"
+                if path == "sessions/csrf" and self.command == "GET":
+                    return self.reply({"token": expected}, cookie="PayLink.TestCsrf=demo")
+                if self.command == "POST" and (
+                    "PayLink.TestCsrf" not in cookies or cookies["PayLink.TestCsrf"].value != "demo"
+                    or self.headers.get("X-CSRF-TOKEN") != expected
+                ):
+                    return self.reply({"title": "Invalid CSRF token"}, 400)
+            elif path == "sessions/csrf":
+                return self.reply({}, 404)
             if path == "accounts":
                 s.wallets[body["phone"]] = 0
                 return self.reply({}, 201)
             if path == "sessions":
+                if s.cookie_mode:
+                    return self.reply({"id": str(uuid.uuid4()), "role": "Customer", "phone": body["phone"]},
+                                      cookie="PayLink.Session=" + body["phone"])
                 return self.reply({"accessToken": body["phone"]})
-            user = self.headers.get("Authorization", "").removeprefix("Bearer ")
+            if not s.cookie_mode:
+                user = self.headers.get("Authorization", "").removeprefix("Bearer ")
             if user not in s.wallets:
                 return self.reply({}, 401)
             if path == "wallet":
-                return self.reply({"availableBalance": s.wallets[user], "heldBalance": 0})
+                return self.reply({"available": s.wallets[user], "held": 0})
             if path == "wallet/top-ups":
                 s.wallets[user] += body["amount"]
                 return self.reply({})
@@ -92,8 +114,15 @@ class Checks(unittest.TestCase):
             with self.assertRaises(ApiError):
                 money(amount)
 
+    def test_cookie_and_csrf(self):
+        self.exercise(True)
+
     def test_loopback(self):
+        self.exercise(False)
+
+    def exercise(self, cookie_mode):
         with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server, tempfile.TemporaryDirectory() as folder:
+            server.cookie_mode = cookie_mode
             server.wallets, server.quotes, server.keys, server.lock = {}, {}, set(), threading.Lock()
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()

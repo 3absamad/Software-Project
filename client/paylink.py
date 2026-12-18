@@ -13,7 +13,9 @@ from urllib.parse import quote, urlsplit
 
 
 class ApiError(Exception):
-    pass
+    def __init__(self, message, status=None):
+        super().__init__(message)
+        self.status = status
 
 
 def password():
@@ -46,11 +48,27 @@ class Api:
             raise ApiError("Use a loopback HTTP(S) origin without credentials or a path")
         self.origin = url
         self.headers = {"Accept": "application/json"}
+        self.cookies = SimpleCookie()
+
+    def _csrf(self, *, before_login=False):
+        try:
+            reply = self.call("sessions/csrf")
+        except ApiError as exc:
+            # Older bearer-only test hosts have no anti-forgery endpoint.
+            if before_login and exc.status == 404 and not self.cookies:
+                return
+            raise
+        token = reply.get("token") if isinstance(reply, dict) else None
+        if not isinstance(token, str) or not token.strip() or not self.cookies:
+            raise ApiError("Missing CSRF token or cookie")
+        self.headers["X-CSRF-TOKEN"] = token
 
     def call(self, path, body=None, key=None, accepted=()):
         connection = (http.client.HTTPSConnection if self.origin.scheme == "https"
                       else http.client.HTTPConnection)(self.origin.hostname, self.origin.port, timeout=20)
         headers = self.headers.copy()
+        if self.cookies:
+            headers["Cookie"] = "; ".join(c.OutputString(attrs=[]) for c in self.cookies.values())
         if key:
             headers["Idempotency-Key"] = key
         if body is not None:
@@ -61,20 +79,17 @@ class Api:
             response = connection.getresponse()
             raw = response.read()
             if response.status not in accepted and not 200 <= response.status < 300:
-                raise ApiError("HTTP " + str(response.status))
+                raise ApiError("HTTP " + str(response.status), response.status)
+            for name, value in response.getheaders():
+                if name.lower() == "set-cookie":
+                    self.cookies.load(value)
             data = json.loads(raw, parse_float=Decimal) if raw else {}
             if path == "sessions":
                 token = data.get("accessToken") or data.get("token")
-                jar = SimpleCookie()
-                for name, value in response.getheaders():
-                    if name.lower() == "set-cookie":
-                        jar.load(value)
                 if token:
                     self.headers["Authorization"] = "Bearer " + token
-                elif jar:
-                    self.headers["Cookie"] = "; ".join(c.OutputString(attrs=[]) for c in jar.values())
-                else:
-                    raise ApiError("No login token or cookie")
+                elif "PayLink.Session" not in self.cookies:
+                    raise ApiError("No login token or session cookie")
                 if data.get("csrfToken"):
                     self.headers["X-CSRF-TOKEN"] = data["csrfToken"]
                 return {}
@@ -85,10 +100,16 @@ class Api:
             connection.close()
 
     def register(self, phone, secret, name):
+        self._csrf(before_login=True)
         self.call("accounts", {"phone": phone, "password": secret, "fullName": name})
 
     def login(self, phone, secret):
+        if "X-CSRF-TOKEN" not in self.headers:
+            self._csrf(before_login=True)
         self.call("sessions", {"phone": phone, "password": secret})
+        if "PayLink.Session" in self.cookies:
+            # A token issued to the anonymous principal is invalid after sign-in.
+            self._csrf()
 
     def fund(self, amount):
         self.call("wallet/top-ups", {"amount": money(amount), "source": "Card"}, str(uuid.uuid4()))

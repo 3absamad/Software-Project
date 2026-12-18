@@ -1,6 +1,6 @@
 # NFR-02 payment benchmark
 
-**Status:** integrated measurement pending. No performance claim is derived from fixture tests.
+See the [earlier local run](../docs/final/nfr-results.md) for the measured shortfall on revision `6189274`. The client session fix is not a throughput improvement claim. Run a fresh benchmark on the integrated stack to measure the current revision.
 
 ## Workload and setup
 
@@ -14,7 +14,7 @@ The seed command creates accounts and adds EGP 2,000 in simulated funds to each.
 mkdir -p artifacts
 read -rs PAYLINK_TEST_PASSWORD
 export PAYLINK_TEST_PASSWORD
-driver=(python3 -B benchmarks/payments.py --local-mocks --base http://127.0.0.1:5243)
+driver=(python3 -B benchmarks/payments.py --local-mocks --base http://127.0.0.1:8080)
 "${driver[@]}" seed
 # Supply an accurate deployment description when prompted.
 read -r -p "Stack and hardware: " stack
