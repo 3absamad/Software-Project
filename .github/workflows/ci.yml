@@ -34,8 +34,34 @@ jobs:
         run: |
           dotnet format analyzers "$API" --verify-no-changes --severity warn --no-restore
           dotnet format analyzers "$TESTS" --verify-no-changes --severity warn --no-restore
+      - name: Check EF migration coverage
+        run: |
+          dotnet tool restore
+          dotnet ef migrations has-pending-model-changes --project PayLink --startup-project PayLink --configuration Release --no-build
+      - name: Prepare temporary SQL Server for wallet tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          password="Pl9!$(openssl rand -hex 24)"
+          echo "::add-mask::$password"
+          export MSSQL_SA_PASSWORD="$password"
+          docker run -d --name wallet-test-sql -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD -p 127.0.0.1::1433 mcr.microsoft.com/mssql/server:2022-latest
+          port=$(docker port wallet-test-sql 1433/tcp | cut -d: -f2)
+          for attempt in {1..60}; do
+            if docker exec wallet-test-sql bash -ec 'SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -Q "SELECT 1" -b -o /dev/null'; then
+              echo "PAYLINK_TEST_SQL=Server=127.0.0.1,$port;Database=master;User Id=sa;Password=$password;TrustServerCertificate=True;" >> "$GITHUB_ENV"
+              exit 0
+            fi
+            sleep 3
+          done
+          exit 1
       - name: Run tests with coverage
         run: dotnet test "$TESTS" -c Release --no-build --collect:"XPlat Code Coverage" --logger "trx;LogFileName=checks.trx" --results-directory artifacts/tests
+      - name: Release temporary SQL Server
+        if: always()
+        run: |
+          docker rm -f wallet-test-sql || true
+          echo "PAYLINK_TEST_SQL=" >> "$GITHUB_ENV"
       - name: Require executed tests and coverage output
         run: |
           python3 - <<'PY'

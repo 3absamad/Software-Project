@@ -24,7 +24,7 @@ Open [Swagger](http://localhost:8080/swagger), [liveness](http://localhost:8080/
 
 ## Messaging and deployment
 
-Compose starts the API, SQL Server and RabbitMQ. Only the API is published to localhost. Before M1 migrations arrive, readiness checks SQL connectivity and returns migrated=false. Once the migration assembly is present, the API applies migrations before starting workers. Use one API replica. Confirm all seven M4 tables are included before enabling delivery.
+Compose starts the API, SQL Server and RabbitMQ. Only the API is published to localhost. Before starting Compose, generate and review the incremental migration for all four modules. The API applies migrations before starting workers. The two wallet migrations alone cannot satisfy /ready. Use one API replica. Confirm all seven M4 tables are included before enabling delivery.
 
 Set PAYLINK_MESSAGING=true in the shell and repeat the two startup commands after integration. Use PAYLINK_RABBIT=false to run the in-process dispatcher, or leave it true for the two durable queues. Set PAYLINK_SMS_OFFLINE=true to simulate an SMS outage. Push and SMS use simulated account IDs. M2 must stage PaymentEvent via IEventOutbox in the payment transaction. The inbox uses the authenticated NameIdentifier GUID. Protected routes return 503 when no authentication scheme is installed.
 
@@ -33,11 +33,15 @@ Set PAYLINK_MESSAGING=true in the shell and repeat the two startup commands afte
 - GET /api/v1/support/reconciliations/alerts lists the latest 100 discrepancies for Support or Admin.
 - GET /api/v1/support/reconciliations/{id} reads a report. Settlement actions require M2.
 
-See [the CSV contract](docs/reconciliation.md), [deployment and rollback](docs/deployment.md), [M4 evidence](docs/evidence/M4.md) and [event delivery decision](docs/adr/002-events.md). The standalone stack lacks the three M3 biller services and a full payment flow.
+See [the CSV contract](docs/reconciliation.md), [deployment and rollback](docs/deployment.md), [M4 evidence](docs/evidence/M4.md) and [event delivery decision](docs/adr/002-events.md). Compose includes three internal [biller mocks](mocks/README.md). A dedicated credential volume shares the TopUpNet signing key with the API. Catalog setup and payment flows still need verification.
+
+## Accounts and wallet
+
+See the [M1 API](docs/m1/api.md), [test notes](docs/m1/testing.md) and [integration checklist](docs/m1/handoff.md). Keep InitialCreate and WalletIntegrity. Generate the next migration once from the combined model using the repository tool manifest. Review its SQL before starting the stack. Never reset a shared database.
 
 ## Developer checks
 
-Use .NET 8 SDK, with NuGet access for the first restore. No solution file is required.
+Use .NET 8 SDK, with NuGet access for the first restore. Set PAYLINK_TEST_SQL to a disposable SQL Server connection with permission to create and drop test databases before running wallet tests. The broker test runs separately in isolated Compose.
 
 ```bash
 dotnet restore tests/PayLink.Tests/PayLink.Tests.csproj

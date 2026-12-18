@@ -23,7 +23,14 @@ if (!string.IsNullOrWhiteSpace(passwordFile))
     connection = new SqlConnectionStringBuilder(connection) { Password = password }.ConnectionString;
 }
 
-builder.Services.AddControllers()
+if (builder.Configuration.GetValue<bool>("PayLink:ProvisionOnly"))
+{
+    await RuntimeSql.ProvisionAsync(connection ?? throw new InvalidOperationException("Missing SQL connection."),
+        builder.Configuration["PayLink:RuntimePasswordFile"] ?? throw new InvalidOperationException("Missing runtime password path."));
+    return;
+}
+
+builder.Services.AddControllersWithViews()
     .AddJsonOptions(options => options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
@@ -39,7 +46,14 @@ builder.Services.AddMessaging(builder.Configuration);
 var app = builder.Build();
 // Run migrations once, before hosted services start. Never create an ad-hoc schema.
 var migrated = false;
-if (builder.Configuration.GetValue<bool>("PayLink:ApplyMigrations"))
+if (builder.Configuration.GetValue<bool>("PayLink:VerifyRuntime"))
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    await RuntimeSql.VerifyAsync(scope.ServiceProvider.GetRequiredService<PayLinkDbContext>(),
+        connection ?? throw new InvalidOperationException("Missing SQL connection."));
+    migrated = true;
+}
+else if (builder.Configuration.GetValue<bool>("PayLink:ApplyMigrations"))
 {
     await using var scope = app.Services.CreateAsyncScope();
     var db = scope.ServiceProvider.GetRequiredService<PayLinkDbContext>();
@@ -88,7 +102,7 @@ app.MapGet("/ready", async Task<IResult> (CancellationToken ct) =>
 
     try
     {
-        var probe = new SqlConnectionStringBuilder(connection) { InitialCatalog = migrated ? "PayLinkDB" : "master", ConnectTimeout = 3 };
+        var probe = new SqlConnectionStringBuilder(connection) { InitialCatalog = migrated ? new SqlConnectionStringBuilder(connection).InitialCatalog : "master", ConnectTimeout = 3 };
         await using var sql = new SqlConnection(probe.ConnectionString);
         await sql.OpenAsync(ct);
         await using var command = sql.CreateCommand();
