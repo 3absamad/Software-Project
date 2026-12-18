@@ -163,8 +163,8 @@ services:
       PayLink__VerifyRuntime: "true"
       PayLink__Rabbit__Enabled: "${PAYLINK_RABBIT:-true}"
       PayLink__Rabbit__PasswordFile: /run/broker/sa-password
-      PayLink__Outbox__Enabled: "${PAYLINK_MESSAGING:-false}"
-      PayLink__Reconciliation__NightlyEnabled: "${PAYLINK_MESSAGING:-false}"
+      PayLink__Outbox__Enabled: "${PAYLINK_MESSAGING:-true}"
+      PayLink__Reconciliation__NightlyEnabled: "${PAYLINK_MESSAGING:-true}"
       PayLink__Reconciliation__DropFolder: /app/settlements
       PayLink__Notifications__SmsOffline: "${PAYLINK_SMS_OFFLINE:-false}"
       ASPNETCORE_URLS: "http://+:8080"

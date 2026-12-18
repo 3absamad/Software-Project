@@ -13,6 +13,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
+      COMPOSE_PROJECT_NAME: paylink_ci_${{ github.run_id }}_${{ github.run_attempt }}
+      COMPOSE_FILE: compose.yaml:compose.ci.yaml
       TESTS: tests/PayLink.Tests/PayLink.Tests.csproj
       API: PayLink/PayLink.csproj
     steps:
@@ -111,6 +113,10 @@ jobs:
           bash scripts/smoke.sh
       - name: Verify committed and rolled back events with SQL and RabbitMQ
         run: docker compose -f compose.yaml -f compose.ci.yaml run --rm --no-deps integration
+      - name: Verify payment during SMS outage and conflicting settlement
+        env:
+          M4_RUNNER: ${{ runner.environment }}
+        run: python3 scripts/m4-evidence.py
       - name: Stop temporary stack
         if: always()
         run: docker compose down
@@ -130,6 +136,6 @@ jobs:
           persist-credentials: false
       - name: Deploy reviewed revision to team machine
         env:
-          PAYLINK_MESSAGING: ${{ vars.PAYLINK_MESSAGING || 'false' }}
+          PAYLINK_MESSAGING: ${{ vars.PAYLINK_MESSAGING || 'true' }}
           PAYLINK_ROLLBACK_SAFE: ${{ vars.PAYLINK_ROLLBACK_SAFE || 'false' }}
         run: bash scripts/deploy.sh "$GITHUB_SHA"

@@ -18,22 +18,22 @@ docker compose up -d --build
 bash scripts/smoke.sh
 ```
 
-Compose runs the existing initialization script in a one-off container. On first run it stores a random local SQL password in a dedicated volume. SQL Server and the API only read that file. Keep the credential and database volumes together. A previous clone with existing SQL data must retain the matching local `.env` on the first upgraded run. The script refuses conflicting saved values. Do not invent a new password for an existing database. Never commit the file. The legacy host command `bash scripts/init-env.sh` is optional before the first start only and needs OpenSSL.
+Compose runs the existing initialization script in a one-off container. On first run it stores a random local SQL password in a dedicated volume. The migration job reads that file and creates a separate restricted runtime credential for the API. Keep the credential and database volumes together. A previous clone with existing SQL data must retain the matching local `.env` on the first upgraded run. The script refuses conflicting saved values. Do not invent a new password for an existing database. Never commit the file. The legacy host command `bash scripts/init-env.sh` is optional before the first start only and needs OpenSSL.
 
 Open [Swagger](http://localhost:8080/swagger), [liveness](http://localhost:8080/health) and [SQL connectivity](http://localhost:8080/ready). The smoke check requires HTTP 200 and validates the JSON of all three routes. If port 8080 is busy, export PAYLINK_PORT=8090 in the shell before running Compose and the probe. Inspect `docker compose ps` and `docker compose logs --tail=60 api` locally. Stop with `docker compose down`. Keep the generated password with its persistent volume. Do not use real money or credentials.
 
 ## Messaging and deployment
 
-Compose starts the API, SQL Server and RabbitMQ. Only the API is published to localhost. Before starting Compose, generate and review the incremental migration for all four modules. The API applies migrations before starting workers. The two wallet migrations alone cannot satisfy /ready. Use one API replica. Confirm all seven M4 tables are included before enabling delivery.
+Compose starts the API, SQL Server and RabbitMQ. Only the API is published to localhost. The migrate service applies the shared EF migrations before the API verifies its restricted SQL account. Keep one API replica. The smoke test requires migrated=true and checks the inbox and alert routes in Swagger.
 
-Set PAYLINK_MESSAGING=true in the shell and repeat the two startup commands after integration. Use PAYLINK_RABBIT=false to run the in-process dispatcher, or leave it true for the two durable queues. Set PAYLINK_SMS_OFFLINE=true to simulate an SMS outage. Push and SMS use simulated account IDs. M2 must stage PaymentEvent via IEventOutbox in the payment transaction. The inbox uses the authenticated NameIdentifier GUID. Protected routes return 503 when no authentication scheme is installed.
+Compose enables delivery and nightly reconciliation by default. Set PAYLINK_MESSAGING=false to pause both workers. Use PAYLINK_RABBIT=false to run the in-process dispatcher, or leave it true for the two durable queues. Set PAYLINK_SMS_OFFLINE=true to simulate an SMS outage. Push and SMS use simulated account IDs. Checkout stages PaymentEvent through IEventOutbox in the payment transaction. The inbox uses the authenticated NameIdentifier GUID. Protected routes return 503 when no authentication scheme is installed.
 
-- GET /api/v1/notifications returns the latest 100 deliveries for the current account.
+- GET /api/v1/notifications returns the latest 100 deliveries with attempt counts for the current account.
 - POST /api/v1/admin/reconciliations accepts a multipart CSV from Admin.
 - GET /api/v1/support/reconciliations/alerts lists the latest 100 discrepancies for Support or Admin.
-- GET /api/v1/support/reconciliations/{id} reads a report. Settlement actions require M2.
+- GET /api/v1/support/reconciliations/{id} reads a report.
 
-See [the CSV contract](docs/reconciliation.md), [deployment and rollback](docs/deployment.md), [M4 evidence](docs/evidence/M4.md) and [event delivery decision](docs/adr/002-events.md). Compose includes three internal [biller mocks](mocks/README.md). A dedicated credential volume shares the TopUpNet signing key with the API. Catalog setup and payment flows still need verification.
+See [the CSV contract](docs/reconciliation.md), [deployment and rollback](docs/deployment.md), [M4 evidence](docs/evidence/M4.md) and [event delivery decision](docs/adr/002-events.md). Compose includes three internal [biller mocks](mocks/README.md). A dedicated credential volume shares the TopUpNet signing key with the API. See the [integrated demo](docs/final/demo-evidence.md) for the earlier payment and refund rehearsal.
 
 ## Accounts and wallet
 

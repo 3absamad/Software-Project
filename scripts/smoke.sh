@@ -16,10 +16,10 @@ try:
     if route == "health":
         valid = payload.get("status") == "up"
     elif route == "ready":
-        valid = payload.get("sqlServer") == "ready"
+        valid = payload.get("sqlServer") == "ready" and payload.get("migrated") is True
     else:
         valid = bool(payload.get("openapi")) and all(
-            "get" in payload["paths"][path] for path in ("/health", "/ready")
+            "get" in payload["paths"][path] for path in ("/health", "/ready", "/api/v1/notifications", "/api/v1/support/reconciliations/alerts")
         )
 except (ValueError, AttributeError, TypeError, KeyError, OSError):
     valid = False

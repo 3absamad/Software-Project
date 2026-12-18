@@ -10,9 +10,14 @@ namespace PayLink.Modules.Messaging.Outbox;
 
 internal static class RabbitTopology
 {
-    public const string Exchange = "paylink.payments";
-    public const string Notices = "paylink.notifications";
-    public const string Settlement = "paylink.reconciliation";
+    public static string Exchange(IConfiguration config) =>
+        config["PayLink:Rabbit:Namespace"] ?? "paylink.payments";
+
+    public static string Queue(IConfiguration config, bool notifications)
+    {
+        var prefix = config["PayLink:Rabbit:Namespace"] ?? "paylink";
+        return prefix + (notifications ? ".notifications" : ".reconciliation");
+    }
 
     public static IConnection Connect(IConfiguration config)
     {
@@ -29,10 +34,10 @@ internal static class RabbitTopology
         return factory.CreateConnection();
     }
 
-    public static void Declare(IModel channel)
+    public static void Declare(IModel channel, IConfiguration config)
     {
-        channel.ExchangeDeclare(Exchange, ExchangeType.Fanout, durable: true);
-        foreach (var queue in new[] { Notices, Settlement })
+        channel.ExchangeDeclare(Exchange(config), ExchangeType.Fanout, durable: true);
+        foreach (var queue in new[] { Queue(config, true), Queue(config, false) })
         {
             channel.QueueDeclare(queue + ".dead", true, false, false);
             channel.QueueDeclare(queue, true, false, false, new Dictionary<string, object>
@@ -42,7 +47,7 @@ internal static class RabbitTopology
                 ["x-dead-letter-exchange"] = "",
                 ["x-dead-letter-routing-key"] = queue + ".dead"
             });
-            channel.QueueBind(queue, Exchange, "");
+            channel.QueueBind(queue, Exchange(config), "");
         }
     }
 }
@@ -61,13 +66,13 @@ public sealed class RabbitPublisher(IConfiguration configuration) : IDisposable
             {
                 connection = RabbitTopology.Connect(configuration);
                 channel = connection.CreateModel();
-                RabbitTopology.Declare(channel);
+                RabbitTopology.Declare(channel, configuration);
                 channel.ConfirmSelect();
             }
             var properties = channel.CreateBasicProperties();
             properties.Persistent = true;
             properties.MessageId = row.EventId.ToString();
-            channel.BasicPublish(RabbitTopology.Exchange, "", properties, Encoding.UTF8.GetBytes(row.Payload));
+            channel.BasicPublish(RabbitTopology.Exchange(configuration), "", properties, Encoding.UTF8.GetBytes(row.Payload));
             channel.WaitForConfirmsOrDie(TimeSpan.FromSeconds(10));
         }
         catch
@@ -92,14 +97,14 @@ public sealed class RabbitConsumer<T>(IServiceScopeFactory scopes, IConfiguratio
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
         await Task.Yield();
-        var queue = typeof(T) == typeof(PaymentNotificationHandler) ? RabbitTopology.Notices : RabbitTopology.Settlement;
+        var queue = RabbitTopology.Queue(config, typeof(T) == typeof(PaymentNotificationHandler));
         while (!ct.IsCancellationRequested)
         {
             try
             {
                 using var connection = RabbitTopology.Connect(config);
                 using var channel = connection.CreateModel();
-                RabbitTopology.Declare(channel);
+                RabbitTopology.Declare(channel, config);
                 while (!ct.IsCancellationRequested)
                 {
                     var delivery = channel.BasicGet(queue, autoAck: false);
