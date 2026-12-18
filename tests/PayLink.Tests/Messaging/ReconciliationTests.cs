@@ -14,7 +14,7 @@ public sealed class ReconciliationTests
 
         var report = await service.ReconcileAsync(
             new SettlementUpload("ElectroCo", new DateOnly(2026, 12, 15), true,
-                "reference,amount,status\nPL-FAIL-1,102.50,paid\n"),
+                "reference,amount,status\nPL-FAIL-1,100.00,paid\n"),
             CancellationToken.None);
 
         Assert.Contains(report.Findings, item => item.Type == ReconciliationFindingType.StateConflict);
@@ -99,14 +99,14 @@ public sealed class ReconciliationTests
     }
 
     [Theory]
-    [InlineData("P,102.50,paid\nP,102.50,failed")]
-    [InlineData("P,102.50,paid\nX,bad,paid")]
+    [InlineData("P,100.00,paid\nP,100.00,failed")]
+    [InlineData("P,100.00,paid\nX,bad,paid")]
     [InlineData("P,102.505,paid")]
     [InlineData("P,0,paid")]
     [InlineData("P,102.50,other")]
     [InlineData("P,102.50")]
-    [InlineData("P,102.50,paid,AquaCo,2026-12-15")]
-    [InlineData("P,102.50,paid,ElectroCo,2026-12-14")]
+    [InlineData("P,100.00,paid,AquaCo,2026-12-15")]
+    [InlineData("P,100.00,paid,ElectroCo,2026-12-14")]
     public async Task Invalid_file_never_resolves_unknown(string rows)
     {
         var payments = new TestPayments([CreatePayment(PaymentState.Unknown, "P", 102.50m)]);
@@ -122,7 +122,7 @@ public sealed class ReconciliationTests
     {
         var payments = new TestPayments([CreatePayment(PaymentState.Unknown, "P", 102.50m)]);
         var service = CreateService(payments, new TestStore());
-        var upload = new SettlementUpload("ElectroCo", new DateOnly(2026, 12, 15), false, "reference,amount,status\nP,102.50,paid");
+        var upload = new SettlementUpload("ElectroCo", new DateOnly(2026, 12, 15), false, "reference,amount,status\nP,100.00,paid");
         await service.ReconcileAsync(upload, default);
         Assert.Equal(0, payments.ResolveCalls);
         var report = await service.ReconcileAsync(upload with { IsComplete = true }, default);
@@ -145,6 +145,28 @@ public sealed class ReconciliationTests
         Assert.Contains(report.Findings, f => f.Type == ReconciliationFindingType.UnknownPayment);
         Assert.Contains(report.Findings, f => f.Type == ReconciliationFindingType.MissingFromSettlement);
         Assert.Equal(0, payments.ResolveCalls);
+    }
+
+    [Fact]
+    public async Task Fee_inclusive_amount_cannot_resolve_a_biller_payment()
+    {
+        var payments = new TestPayments([CreatePayment(PaymentState.Unknown, "P", 352.50m)]);
+        var report = await CreateService(payments, new TestStore()).ReconcileAsync(
+            new SettlementUpload("ElectroCo", new DateOnly(2026, 12, 15), true,
+                "reference,amount,status\nP,352.50,paid"), default);
+        Assert.Contains(report.Findings, f => f.Type == ReconciliationFindingType.AmountMismatch);
+        Assert.Equal(0, payments.ResolveCalls);
+    }
+
+    [Fact]
+    public void Snapshot_uses_the_Cairo_business_day()
+    {
+        var payment = CreatePayment(PaymentState.Completed, "P", 352.50m) with
+        {
+            At = new DateTimeOffset(2026, 12, 15, 23, 10, 0, TimeSpan.Zero)
+        };
+        var snapshot = ReconciliationPaymentEventConsumer.CreateSnapshot(new PaymentEvent(Guid.NewGuid(), payment));
+        Assert.Equal(new DateOnly(2026, 12, 16), snapshot.PaymentDate);
     }
 
     private static ReconciliationService CreateService(TestPayments payments, TestStore store) =>

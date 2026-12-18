@@ -18,14 +18,14 @@ Payment updates need to trigger notifications and reconciliation. A payment must
 
 ## Decision
 
-Implement `IEventOutbox.Enqueue` as an insert into the caller's `PayLinkDbContext`; it does not save or commit independently. A background worker polls committed rows, claims each row with a short lease, invokes consumers, and records a receipt per consumer and event. Repeated delivery is expected, so consumers must be idempotent. Commit aef2b76 stores the in-process baseline. The next implementation uses RabbitMQ.Client and a durable fanout exchange with separate quorum queues for notifications and reconciliation.
+Implement `IEventOutbox.Enqueue` as an insert into the caller's `PayLinkDbContext`; it does not save or commit independently. A background worker polls committed rows, claims each row with a short lease, invokes consumers, and records a receipt per consumer and event. Repeated delivery is expected, so consumers must be idempotent. Commit aef2b76 stores the in-process baseline. Compose now uses RabbitMQ.Client and a durable fanout exchange with separate quorum queues for notifications and reconciliation.
 
 ## Consequences
 
 - Payment remains independent of notification delivery.
 - Pending work survives API restarts once the outbox schema is migrated.
 - Consumers may receive the same event more than once; receipts and event-specific idempotency keys prevent duplicate logical effects.
-- The worker is configuration-gated until the migration exists. The publisher waits for confirmation before marking an event processed. An outage leaves it pending. Consumers acknowledge after persistence. Invalid payloads go to a dead-letter queue. Quorum queues limit repeated deliveries to ten. A crash after a real provider accepts a message and before SQL records it still requires provider idempotency.
+- Compose enables workers after the migration service succeeds. The publisher waits for confirmation before marking an event processed. An outage leaves it pending. Consumers acknowledge after persistence. Invalid payloads go to a dead-letter queue. Quorum queues limit repeated deliveries to ten. A crash after a real provider accepts a message and before SQL records it still requires provider idempotency.
 
 ## Implementation and evidence
 
@@ -33,4 +33,4 @@ Implement `IEventOutbox.Enqueue` as an insert into the caller's `PayLinkDbContex
 - Notification consumer: `PayLink/Modules/Messaging/Notifications/PaymentNotificationHandler.cs`.
 - Reconciliation consumer: `PayLink/Modules/Messaging/Reconciliation/ReconciliationService.cs`.
 - Unit test verifies `Enqueue` only stages the row in the caller's change tracker: `tests/PayLink.Tests/Messaging/EventOutboxTests.cs`.
-- See docs/evidence/M4.md for measurements. BrokerIntegrationTests uses a disposable CI database and simulated SMS. Live restart, redelivery and deployment evidence are pending.
+- See docs/evidence/M4.md for measurements. BrokerIntegrationTests uses a disposable CI database and simulated SMS. The isolated test republishes a duplicate with consumers stopped and checks receipt and delivery counts after restarting them. Capture the CI result separately from deployment evidence.

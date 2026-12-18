@@ -6,7 +6,7 @@ Use a dedicated Linux runner with Docker Compose v2, Bash, curl and Python 3. Re
 
 On a main push, the deployment job builds paylink-api tagged with the reviewed commit SHA under the persistent paylink_team Compose project. The job waits for service health and probes liveness, readiness and Swagger. It rebuilds locally and does not attest that the image digest matches CI. SQL and RabbitMQ credentials are generated separately on first start. Keep their volumes with their matching data volumes. Do not commit secrets.
 
-Before enabling PAYLINK_MESSAGING=true, confirm the M1 migration includes the seven M4 tables and that M2 publishes events. Verify migrated=true on /ready. Use the simulated billers after M3 supplies the services. Record the release SHA, run URL, sample transaction reference and actual health responses. The current health probe alone cannot prove a payment works.
+Compose defaults PAYLINK_MESSAGING to true. Verify migrated=true on /ready and check that no deployment override disables delivery. Use the bundled simulated billers. Record the release SHA, run URL, sample transaction reference and actual health responses. The current health probe alone cannot prove a payment works.
 
 ## Rollback
 
@@ -28,4 +28,4 @@ Use the team machine for the graded demo. A managed platform would require separ
 
 ## Isolated CI fixture
 
-The GitHub-hosted runner starts a fresh stack with messaging off in the API. The separate integration container reads the SQL and broker credentials from mounted volumes and creates a unique test database using EF EnsureCreated. It rolls back one event, commits another, and checks both consumer receipts, delivery attempts and settlement state. The temporary runner is discarded. Never run this fixture against shared queues. It does not verify the M1 migration, customer authentication or real account balances.
+The GitHub-hosted runner starts a fresh stack with messaging enabled, simulated SMS offline and the AquaCo refusal fixture. The separate integration container reads the SQL and broker credentials from mounted volumes and creates a unique test database using EF EnsureCreated. It rolls back one event, commits another, and checks both consumer receipts, delivery attempts and settlement state. The temporary runner is discarded. The fixture uses unique queues and restarts its consumers after publishing a duplicate. The separate scripts/m4-evidence.py check uses the migrated API, cookies, CSRF and synthetic wallets. It stops RabbitMQ during payment and refund, restarts it, checks the inbox, then imports a conflicting partial file twice with a temporary admin. The fixture grants that role only to a new synthetic account in the disposable CI database. Keep compose.ci.yaml out of deployment. Record the two step results and run URL before claiming success.

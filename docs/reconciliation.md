@@ -4,8 +4,8 @@ The admin upload endpoint accepts a CSV with this header and one payment per row
 
 ```csv
 reference,amount,status
-PL-123,352.50,paid
-PL-124,91.00,failed
+PL-123,350.00,paid
+PL-124,88.50,failed
 ```
 
 Amounts are decimal EGP values with a period as the decimal separator. Status is `paid` or `failed`. The upload form also includes `billerCode`, `settlementDate` (`YYYY-MM-DD`), and `isComplete`.
@@ -20,6 +20,6 @@ When `PayLink:Reconciliation:NightlyEnabled` is true, the API scans the configur
 
 ## Validation and alerts
 
-Amounts are currently compared against the customer total including fees. Confirm this convention with M2 and M3 before using biller exports. Provide positive amounts with at most two decimal places. Optional biller and date columns must match the upload metadata when present. See [example](settlement-example.csv). Duplicate references reject the entire file before payment resolution. Partial files never trigger resolution. The completeness flag is a trusted admin assertion, including for a header-only file. Only mark a verified export complete. An empty complete list can resolve all absent Unknown references as refused.
+Use the bill principal sent to the provider. A 350.00 bill with a 2.50 service fee appears as 350.00 in the export. Select the Cairo business day of payment creation. Each new report and its settlement_import audit entry are saved together. A replay returns the existing report without another audit entry. Provide positive amounts with at most two decimal places. Optional biller and date columns must match the upload metadata when present. See [example](settlement-example.csv). Duplicate references reject the entire file before payment resolution. Partial files never trigger resolution. The completeness flag is a trusted admin assertion, including for a header-only file. Only mark a verified export complete. An empty complete list can resolve all absent Unknown references as refused.
 
 Support and Admin can poll GET /api/v1/support/reconciliations/alerts. A state conflict is critical. The endpoint displays stored findings and does not send external messages.

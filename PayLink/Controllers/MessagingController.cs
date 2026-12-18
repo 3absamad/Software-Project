@@ -23,7 +23,7 @@ public sealed class MessagingController(PayLinkDbContext db) : ControllerBase
         return Ok(await db.Set<NotificationDelivery>().AsNoTracking()
             .Where(n => n.Recipient == account)
             .OrderByDescending(n => n.CreatedAt).Take(100)
-            .Select(n => new { n.Id, n.PaymentId, n.Channel, n.Body, n.Status, n.CreatedAt })
+            .Select(n => new { n.Id, n.PaymentId, n.Channel, n.Body, n.Status, n.Attempts, n.CreatedAt })
             .ToListAsync(ct));
     }
 

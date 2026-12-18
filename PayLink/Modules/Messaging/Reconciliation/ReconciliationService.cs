@@ -75,7 +75,7 @@ public interface IReconciliationStore
     Task<ReconciliationReport> SaveAsync(ReconciliationReport report, CancellationToken cancellationToken);
 }
 
-public sealed class EfReconciliationStore(PayLinkDbContext dbContext) : IReconciliationStore
+public sealed class EfReconciliationStore(PayLinkDbContext dbContext, IAudit audit, IHttpContextAccessor http) : IReconciliationStore
 {
     public async Task<ReconciliationReport?> FindByHashAsync(string billerCode, DateOnly date, string fileHash, CancellationToken cancellationToken)
     {
@@ -93,6 +93,9 @@ public sealed class EfReconciliationStore(PayLinkDbContext dbContext) : IReconci
 
     public async Task<ReconciliationReport> SaveAsync(ReconciliationReport report, CancellationToken cancellationToken)
     {
+        var actor = http.HttpContext?.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "system";
+        audit.Record(new AuditItem(actor, "settlement_import", report.Id.ToString(),
+            $"{report.BillerCode} {report.SettlementDate:yyyy-MM-dd} {report.Status}", report.CreatedAt));
         dbContext.Set<ReconciliationBatchEntity>().Add(new ReconciliationBatchEntity
         {
             Id = report.Id,
@@ -183,12 +186,12 @@ public sealed class ReconciliationService(
                     continue;
                 }
 
-                var amountMatches = row.Amount == local.Order.Price.Total;
+                var amountMatches = row.Amount == local.Order.Price.Amount;
                 if (!amountMatches)
                 {
                     findings.Add(new ReconciliationFinding(row.Number, row.Reference,
                         ReconciliationFindingType.AmountMismatch,
-                        $"PayLink recorded {local.Order.Price.Total:0.00} EGP; the settlement file lists {row.Amount:0.00} EGP."));
+                        $"PayLink recorded {local.Order.Price.Amount:0.00} EGP; the settlement file lists {row.Amount:0.00} EGP."));
                 }
 
                 if (local.State == PaymentState.Unknown && amountMatches && upload.IsComplete)
@@ -425,6 +428,8 @@ public sealed class ReconciliationPaymentEventConsumer(PayLinkDbContext dbContex
         await dbContext.SaveChangesAsync(cancellationToken);
     }
 
+    private static readonly TimeZoneInfo Cairo = TimeZoneInfo.FindSystemTimeZoneById("Egypt Standard Time");
+
     public static ReconciliationPaymentSnapshot CreateSnapshot(PaymentEvent message) => new()
     {
         EventId = message.EventId,
@@ -435,7 +440,7 @@ public sealed class ReconciliationPaymentEventConsumer(PayLinkDbContext dbContex
         State = message.Payment.State,
         Amount = message.Payment.Order.Price.Amount,
         Fee = message.Payment.Order.Price.Fee,
-        PaymentDate = DateOnly.FromDateTime(message.Payment.At.UtcDateTime),
+        PaymentDate = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(message.Payment.At, Cairo).DateTime),
         OccurredAt = message.Payment.At
     };
 }
